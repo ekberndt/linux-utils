@@ -40,8 +40,11 @@ for the full run.
 ### Output
 
 Each component prints one line: installed, updated, already current, skipped,
-or failed, with its time and what changed. Warnings a component raises appear
-under its line. Full output goes to a per-step log under
+or failed, with its time and what changed. While a step runs on a terminal,
+its pending line spins in place with elapsed time and the latest line from its
+log, truncated to the terminal width, then collapses into the status line; when
+stdout is not a terminal, only the final lines are written. Warnings a component
+raises appear under its line. Full output goes to a per-step log under
 `~/.local/state/linux-utils/install/<run>/` (the run's directory is printed up
 front; the newest 20 runs are kept), and a failed step prints the tail of its
 log and the log's path. Components run with stdin closed, so a prompt that

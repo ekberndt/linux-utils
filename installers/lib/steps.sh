@@ -5,9 +5,18 @@
 # it raised, and, when it fails, the tail of its log. Sourced after common.sh,
 # and kept bash 3.2 compatible for macOS.
 
+STEPS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STEPS_LOG_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/linux-utils/install"
 STEPS_KEEP_RUNS=20
 STEPS_TAIL_LINES=20
+STEPS_PROGRESS_PID=""
+
+stop_step_progress() {
+    [[ -n "$STEPS_PROGRESS_PID" ]] || return 0
+    kill "$STEPS_PROGRESS_PID" 2>/dev/null || true
+    wait "$STEPS_PROGRESS_PID" 2>/dev/null || true
+    STEPS_PROGRESS_PID=""
+}
 
 # Wall clock in milliseconds. EPOCHREALTIME is bash 5; macOS's bash 3.2 gets
 # whole seconds. The separator follows LC_NUMERIC.
@@ -68,13 +77,15 @@ start_steps() {
     STEPS_TOTAL=0 STEPS_CURRENT=0 STEPS_INSTALLED=0 STEPS_UPDATED=0
     STEPS_SKIPPED=0 STEPS_WARNINGS=0
     STEPS_FAILED=()
+    STEPS_PROGRESS_PID=""
 
     print_header "$1"
     printf '  %s\n' "$2"
     printf '  %slogs: %s%s\n\n' "$DIM" "$(tilde "$STEPS_RUN_DIR")" "$NC"
 
-    # The pending status line has no newline; end it before the shell goes.
-    trap 'printf "\n"; print_error "Interrupted; logs in $(tilde "$STEPS_RUN_DIR")"; exit 130' INT
+    # The pending status line has no newline; stop the watcher and end the line
+    # before the shell goes.
+    trap 'stop_step_progress; printf "%s\n" "$NC"; print_error "Interrupted; logs in $(tilde "$STEPS_RUN_DIR")"; exit 130' INT
 }
 
 # run_step <name> <label> <command>...
@@ -85,19 +96,32 @@ run_step() {
     local name="$1" label="$2"
     shift 2
     local log="$STEPS_RUN_DIR/$name.log" status_file="$STEPS_RUN_DIR/$name.status"
-    local started elapsed rc=0 kind text state color icon=✓ detail
+    local pending started elapsed rc=0 kind text state color icon=✓ detail
     local -a installed=() updated=() skipped=() warnings=() errors=()
 
     STEPS_TOTAL=$((STEPS_TOTAL + 1))
+    : > "$log"
     : > "$status_file"
-    [[ -t 1 ]] && printf '  %s⋯ %s (%d/%d)%s' "$DIM" "$label" "$STEPS_TOTAL" "$STEPS_PLANNED" "$NC"
+    if [[ -t 1 ]]; then
+        pending="$label ($STEPS_TOTAL/$STEPS_PLANNED)"
+        if command -v python3 >/dev/null 2>&1; then
+            python3 -I "$STEPS_LIB_DIR/step_progress.py" \
+                "$log" "$pending" "$BLUE" "$DIM" "$NC" </dev/null 2>/dev/null &
+            STEPS_PROGRESS_PID=$!
+        else
+            printf '  %s⣾%s %s%s%s' "$BLUE" "$NC" "$DIM" "$pending" "$NC"
+        fi
+    fi
     started="$(now_ms)"
     (
         export INSTALLER_STATUS_FILE="$status_file"
         "$@"
     ) > "$log" 2>&1 < /dev/null || rc=$?
     elapsed="$(format_duration $(( $(now_ms) - started )))"
-    [[ -t 1 ]] && printf '\r\033[K'
+    if [[ -t 1 ]]; then
+        stop_step_progress
+        printf '\r%s\033[K' "$NC"
+    fi
 
     while IFS=$'\t' read -r kind text; do
         case "$kind" in
