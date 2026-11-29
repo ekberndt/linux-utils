@@ -397,9 +397,10 @@ when it needs sudo.
 
 ### Shell
 
-- **Where:** `installers/config/bash.sh` (links `.bash_aliases` and
-  `scripts/resync`, and sources the aliases from `~/.bashrc`), and the rc
-  lines other installers append (`installers/zoxide/install.sh`).
+- **Where:** `installers/config/bash.sh` (links `.bash_aliases`,
+  `installers/config/editor.conf`, and `scripts/resync`, and sources the
+  aliases from `~/.bashrc`), and the rc lines other installers append
+  (`installers/zoxide/install.sh`).
 - **Check:** rc lines an earlier installer wrote that today's writes
   differently or not at all (`git log -p -S .bashrc -- installers/`), and
   commands in `~/.local/bin` that no sync makes now.
