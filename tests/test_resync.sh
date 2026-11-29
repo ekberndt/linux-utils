@@ -65,6 +65,8 @@ found="$(
         bash -i -c 'command -v resync' 2>/dev/null | tail -n 1
 )"
 assert_eq "an interactive shell finds resync on PATH" "$found" "$home/.local/bin/resync"
+# $VISUAL expands in the child shell, not this one.
+# shellcheck disable=SC2016
 editor="$(
     env -i HOME="$home" PATH=/usr/bin:/bin TERM=dumb \
         XDG_RUNTIME_DIR="$tmp/run" SSH_AUTH_SOCK="$tmp/run/agent" \
