@@ -71,7 +71,7 @@ against its current docs.
 | `claude/settings.json` + `agents/permissions.json` | its `$schema`, hooks and settings docs (the allow list's tool names); `claude doctor`; rules auto mode refuses (`/auto-mode-setup` drops them from the live file only, so diff the live `permissions` with `agents/permissions.json`) |
 | `opencode/config.jsonc`, synced alone | OpenCode's `$schema` (it rejects unknown keys) and permissions docs: action names, wildcards, how `read` paths and `shell` commands match, last match wins. A matching change redoes the read-rule translation below. |
 | `codex/config.toml`, `.codex/config.toml` | `codex features list` (flags for stable or removed features), the config reference for renamed keys and new hook events |
-| `grok/config.toml`, `grok/hooks/agent-tmux.json` | `grok doctor`, Grok's hook docs |
+| `grok/config.toml`, `grok/hooks/agent-tmux.json` | `grok doctor`, `~/.grok/docs/user-guide/26-config-reference.md` (note: `[privacy]` is pager-only and warns in `grok inspect`), Grok's hook docs |
 | `agy/settings.json`, `agy/hooks.json` | Antigravity's settings and hook docs |
 | `scripts/statusline-worktree` | Claude's and Antigravity's status-line payload docs, for each field it reads |
 | `skills/` frontmatter, `skills/land/scripts/next_check.py` | each CLI's skill docs and discovery dirs; `gh pr view --json` field values |
