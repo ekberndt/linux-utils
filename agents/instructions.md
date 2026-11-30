@@ -15,34 +15,23 @@ Answering questions, reviewing, and reading code need no worktree.
 ## Starting other agents
 
 Each time you start another agent (a subagent, a workflow agent, a reviewer, or
-a session), set its model and reasoning effort for that piece of work. This
-rule is the explicit request the spawn tools wait for before you set them.
-Never leave them to the defaults: those are your own settings or whatever the
-user last saved, often the top tier at maximum effort.
+a session), set its model and effort; this is the explicit request the spawn
+tools wait for. Left unset, both are yours, often the top model at max effort.
 
-| Piece of work | Model |
-| --- | --- |
-| Most work: implementing, debugging, reviewing, a session's task | one tier below the top |
-| Narrow or mechanical: searching, gathering facts, summarizing, scripted edits | the small, fast tier |
-| A subtle design or proof, a bug the default tier missed, a mistake that would cost a lot | the top tier |
+Once per session, read <https://arena.ai/leaderboard/code/pareto>. Of the
+priced models your CLI can run, use the cheapest within 50 points of the best
+score, at the effort listed. Use the best one, or ultracode, only when you can
+tell the user why. If the page fails you, use your CLI's newest model one tier
+below the top at xhigh. A fork keeps your model; for another, start a fresh
+agent.
 
-Effort is always xhigh, or the highest a model offers below that; never low or
-medium. Choose the top tier, max effort, or ultracode (a multi-agent workflow)
-only when you can say why, and tell the user why. A fork of your conversation
-runs at your model and effort; when its piece needs another tier, start a fresh
-agent with a brief instead. The tiers in each CLI, top / below the top / small:
-
-- Claude Code: `fable` / `opus` / `sonnet` or `haiku`.
-- Codex: the latest frontier / workhorse / fast models that `spawn_agent` and
-  `codex debug models` describe. `spawn_agent` takes `model` and
-  `reasoning_effort` only with `fork_turns` set to `none`.
-- Grok: the newest model in `grok models` serves every tier
-  (`--reasoning-effort` for a session). `spawn_subagent` runs at your effort.
-- Antigravity: sessions take the highest-effort id of the model `pro`
-  subagents run (`gemini-4-argon-high` today), or of Flash for small work
-  (`agy models`). A
-  subagent's `Model` is `pro` for most work and `flash` or `flash_lite` for
-  small work, never top; its effort follows yours.
+- Claude Code: `--model`, `--effort`; the Agent tool's `model`, `effort`.
+- Codex: `-m`, `-c model_reasoning_effort=`; `spawn_agent`'s `model`,
+  `reasoning_effort`, only with `fork_turns: none`.
+- Grok: `-m`, `--reasoning-effort`; `spawn_subagent`'s `model`, at your effort.
+- Antigravity: `--model` ids name both (`agy models`); `invoke_subagent`'s
+  `Model` (`pro` was Gemini 4 Argon and `flash` Gemini 3.8 Flash in November
+  2026), at your effort.
 - OpenCode: a subagent runs on its definition's `model`, else on yours.
 
 ## Maintenance

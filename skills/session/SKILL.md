@@ -23,7 +23,7 @@ Do not start sessions with a plain `hc run`. The app does not show the terminal 
    ```bash
    "${AGENTS_CONFIG_DIR:-$HOME/.agents}/scripts/agent-session" \
        --name fix-flaky-test --cwd ~/src/repo --worktree fix/flaky-test \
-       --brief /path/to/brief.md -- claude --model opus --effort xhigh
+       --brief /path/to/brief.md -- claude --model <model> --effort <level>
    ```
 
    - `--name`: 1-32 of `a-z 0-9 - _`, unique among live terminals; name it for the task.
@@ -34,7 +34,7 @@ Do not start sessions with a plain `hc run`. The app does not show the terminal 
 
      | CLI | Agent command |
      | --- | --- |
-     | Claude Code | `claude --model <alias> --effort <level>` |
+     | Claude Code | `claude --model <model> --effort <level>` |
      | Codex | `codex --no-daemon -m <model> -c model_reasoning_effort=<level>`; without `--no-daemon`, Codex runs its commands outside hc |
      | Grok | `~/.grok/bin/grok -m <model> --reasoning-effort <level>`, by path because a login shell does not find it |
      | Antigravity | `agy --model <id> -i`, with `-i` last: the helper appends the brief, and `agy` takes its first prompt only from `-i` |
