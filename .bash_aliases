@@ -1,6 +1,13 @@
 # shellcheck shell=bash
 
 alias vim='nvim'
+
+# Codex ^g execs $VISUAL, then $EDITOR, with no shell, so the alias above does
+# not apply. vim is on the PATH a user service starts with. The same two names
+# are in installers/config/editor.conf for those services (herdr-core).
+export EDITOR=vim
+export VISUAL=vim
+
 alias shumble='source /opt/ros/humble/setup.bash'
 alias si='source install/setup.bash'
 

@@ -50,6 +50,9 @@ zshrc_exists() { [[ -e "$home/.zshrc" ]] && echo exists; }
 sync_shell /bin/bash
 assert_eq "config sync links resync into ~/.local/bin" \
     "$(readlink "$home/.local/bin/resync")" "$checkout/scripts/resync"
+assert_eq "config sync links the editor env for user services" \
+    "$(readlink "$home/.config/environment.d/editor.conf")" \
+    "$checkout/installers/config/editor.conf"
 assert_eq "a bash user gets no ~/.zshrc" "$(zshrc_exists)" ""
 
 # A shell whose login PATH lacks ~/.local/bin, as under a systemd-started tmux
@@ -62,6 +65,14 @@ found="$(
         bash -i -c 'command -v resync' 2>/dev/null | tail -n 1
 )"
 assert_eq "an interactive shell finds resync on PATH" "$found" "$home/.local/bin/resync"
+# $VISUAL expands in the child shell, not this one.
+# shellcheck disable=SC2016
+editor="$(
+    env -i HOME="$home" PATH=/usr/bin:/bin TERM=dumb \
+        XDG_RUNTIME_DIR="$tmp/run" SSH_AUTH_SOCK="$tmp/run/agent" \
+        bash -i -c 'printf "%s\n" "$VISUAL"' 2>/dev/null | tail -n 1
+)"
+assert_eq "an interactive shell exports VISUAL for Codex" "$editor" "vim"
 
 sync_shell /bin/zsh DRY_RUN=true
 assert_eq "a dry run leaves ~/.zshrc alone" "$(zshrc_exists)" ""

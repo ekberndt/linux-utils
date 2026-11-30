@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# Link ~/.bash_aliases, make sure ~/.bashrc sources it, and link resync into
-# ~/.local/bin, which ~/.bash_aliases (or ~/.zshrc for zsh users) puts on
-# PATH. Honors DRY_RUN.
+# Link ~/.bash_aliases, make sure ~/.bashrc sources it, link the editor
+# environment for user services, and link resync into ~/.local/bin, which
+# ~/.bash_aliases (or ~/.zshrc for zsh users) puts on PATH. Honors DRY_RUN.
 
 # shellcheck source=lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -73,6 +73,7 @@ ensure_zshrc_has_local_bin() {
 }
 
 apply_link "$REPO_ROOT/.bash_aliases" "$HOME/.bash_aliases"
+apply_link "$CONFIG_DIR/editor.conf" "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/editor.conf"
 ensure_bashrc_sources_aliases "$BASHRC"
 apply_link "$REPO_ROOT/scripts/resync" "$HOME/.local/bin/resync"
 if [[ "${SHELL:-}" == */zsh ]]; then
