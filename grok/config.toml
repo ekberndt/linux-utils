@@ -3,3 +3,19 @@ paths = ["~/.agents/skills"]
 
 [ui]
 follow_up_behavior = "queue"
+
+[privacy]
+# Suppresses the "Help improve Grok" opt-in nudge banner on fresh machines;
+# a far-future timestamp also survives any non-zero privacy_banner_reshow_days.
+# Account-level training opt-out still lives server-side under /privacy.
+privacy_banner_acked = "2099-01-01T00:00:00Z"
+
+[features]
+telemetry = false
+feedback_trace_card = false
+
+[telemetry]
+trace_upload = false
+
+[diagnostics]
+error_reporting = false
