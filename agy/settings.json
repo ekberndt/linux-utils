@@ -3,7 +3,7 @@
   "allowNonWorkspaceAccess": true,
   "artifactReviewPolicy": "always-proceed",
   "editor": "nvim",
-  "model": "Gemini 4 Argon (High)",
+  "model": "Gemini 4 Neon (XHigh)",
   "notifications": true,
   "queuedMessages": "queue",
   "runningLightSpeed": "fast",
