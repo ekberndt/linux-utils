@@ -79,7 +79,7 @@ assert_contains "preserves user-only settings keys" \
 assert_contains "overrides tracked settings keys" \
     "$settings" '"editor": "nvim"'
 assert_contains "injects default model" \
-    "$settings" '"model": "Gemini 4 Argon (High)"'
+    "$settings" '"model": "Gemini 4 Neon (XHigh)"'
 assert_contains "injects notifications setting" \
     "$settings" '"notifications": true'
 assert_contains "injects queuedMessages setting" \
