@@ -1,18 +1,19 @@
 #!/bin/bash
 set -euo pipefail
 
-# Close the terminal this agent runs in: its tmux pane or its Herdr terminal,
-# whichever sits nearer above it in the process tree. The environment alone
-# cannot say which: a Herdr core started from a tmux pane hands that pane's
-# TMUX_PANE to every terminal it runs, and tmux started in Herdr does the reverse.
+# Close the terminal this agent runs in: its tmux pane, Herdr terminal, or Rex
+# block, whichever sits nearer above it in the process tree. The environment
+# alone cannot say which: a Herdr core started from a tmux pane hands that
+# pane's TMUX_PANE to every terminal it runs, and tmux started inside Herdr or
+# Rex does the reverse.
 #
 # A Codex agent's session is archived too, as /archive would. Codex refuses to
 # archive a thread during its own turn, so the helper that ends the agent
 # archives it afterwards, from outside the agent's process tree.
 
 # Agent shells inherit the Herdr core's PATH, which lacks ~/.local/bin, where
-# hc and codex link themselves.
-PATH="$PATH:$HOME/.local/bin"
+# hc, rex and codex link themselves.
+PATH="$PATH:$HOME/.local/bin${REX_BIN_DIR:+:$REX_BIN_DIR}"
 
 tmux_pid=""
 if [[ -n "${TMUX_PANE:-}" ]]; then
@@ -22,6 +23,11 @@ herdr_pid=""
 if [[ -n "${HC_TERMINAL_ID:-}" ]]; then
     herdr_pid="$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null |
         python3 -c 'import json, sys; print(json.load(sys.stdin)["pid"] or "")' 2>/dev/null || true)"
+fi
+rex_pid=""
+if [[ -n "${REX_BLOCK:-}" ]]; then
+    rex_pid="$(rex --autostart=false block call -s "$REX_BLOCK" -b "$REX_BLOCK" process 2>/dev/null |
+        python3 -c 'import json, sys; print((json.load(sys.stdin).get("child") or {}).get("pid") or "")' 2>/dev/null || true)"
 fi
 
 # Shell run by the helper: retry what only works once the agent is gone.
@@ -43,6 +49,30 @@ close_herdr_terminal() {
         '"$archive" sh "$hc_bin" "$HC_TERMINAL_ID" >/dev/null
 }
 
+close_rex_block() {
+    local rex_bin req
+    rex_bin="$(command -v rex)"
+    # Rex puts each terminal block in its own cgroup, so a helper inside it
+    # dies with the block before archiving a Codex session. A detached block
+    # runs in its own cgroup with no window and closes when the script exits.
+    # shellcheck disable=SC2016 # Expanded by the helper's sh.
+    req="$(python3 -c '
+import json, sys
+rex_bin, block_id, script = sys.argv[1:4]
+print(json.dumps({
+    "flavor": "com.superlogical.terminal.shell",
+    "options": {
+        "shell": "none",
+        "command": ["sh", "-c", script, "sh", rex_bin, block_id],
+        "exit": {"on_completion": True, "quick_exit_threshold_ms": 0},
+    },
+}))
+' "$rex_bin" "$REX_BLOCK" "$retry"'
+        "$1" --autostart=false block close -s "$2" "$2" >/dev/null
+        '"$archive")"
+    "$rex_bin" --autostart=false api call -s "$REX_BLOCK" session.new_block "$req" >/dev/null
+}
+
 pid=$$
 while [[ -n "$pid" && "$pid" -gt 1 ]]; do
     # Everything a Codex agent starts inherits CODEX_THREAD_ID, so it names this
@@ -55,9 +85,12 @@ while [[ -n "$pid" && "$pid" -gt 1 ]]; do
     elif [[ "$pid" == "$herdr_pid" ]]; then
         close_herdr_terminal
         exit 0
+    elif [[ "$pid" == "$rex_pid" ]]; then
+        close_rex_block
+        exit 0
     fi
     pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
 done
 
-echo "close_terminal: no tmux pane or Herdr terminal of this agent to close" >&2
+echo "close_terminal: no tmux pane, Herdr terminal, or Rex block of this agent to close" >&2
 exit 1

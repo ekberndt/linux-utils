@@ -13,10 +13,10 @@ tmp="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf -- "$tmp"' EXIT
 
 # A HOME without ~/.agents, so the helper cannot rename the tmux window of
-# whoever runs the tests, nor label their Herdr terminal.
+# whoever runs the tests, label their Herdr terminal, or record a Rex block.
 export HOME="$tmp/home"
 mkdir "$HOME"
-unset HC_TERMINAL_ID
+unset HC_TERMINAL_ID REX_BLOCK
 
 git init -q --bare -b main "$tmp/origin.git"
 git init -q -b main "$tmp/seed"
@@ -56,5 +56,12 @@ third="$tmp/repo__worktrees/feat-third-task"
 (cd "$tmp/repo" && HC_TERMINAL_ID=t9 PATH="$HOME/bin:$PATH" bash "$start" feat/third-task >/dev/null 2>&1)
 assert_eq "it labels the agent's Herdr terminal with the new worktree" \
     "$(cat "$HOME/hc.log")" "label t9 agent_dir=$third"
+
+# A Rex agent also stays in its launch directory, so the helper records the
+# new worktree under ~/.agents/rex/agent-dirs/<block_id> for cleanup to read.
+fourth="$tmp/repo__worktrees/feat-fourth-task"
+(cd "$tmp/repo" && REX_BLOCK=block:b9 bash "$start" feat/fourth-task >/dev/null 2>&1)
+assert_eq "it records the new worktree for the agent's Rex block" \
+    "$(cat "$HOME/.agents/rex/agent-dirs/block:b9")" "$fourth"
 
 test_result

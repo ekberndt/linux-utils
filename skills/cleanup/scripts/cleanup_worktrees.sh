@@ -123,6 +123,90 @@ def herdr_folders() -> list[tuple[set[str], str]]:
     return folders
 
 
+def rex_folders(dry_run: bool = False) -> list[tuple[set[str], str]]:
+    """Each live Rex terminal block's folders on this machine, with its child
+    process pid: where its foreground and shell processes run, plus the checkout
+    the worktree helper recorded for that block."""
+    rex = (
+        shutil.which("rex")
+        or (os.environ.get("REX_BIN_DIR") and shutil.which("rex", path=os.environ["REX_BIN_DIR"]))
+        or shutil.which("rex", path=os.path.expanduser("~/.local/bin"))
+    )
+    if not rex:
+        return []
+    live = subprocess.run([rex, "--autostart=false", "ls", "--json"], text=True, capture_output=True, check=False)
+    if live.returncode:
+        return []
+    try:
+        sessions = json.loads(live.stdout).get("sessions") or []
+    except ValueError:
+        return []
+    state_dir = os.path.expanduser("~/.agents/rex/agent-dirs")
+    live_blocks: set[str] = set()
+    folders: list[tuple[set[str], str]] = []
+    for session in sessions:
+        sid = session.get("session_id")
+        if not sid:
+            continue
+        res = subprocess.run(
+            [rex, "--autostart=false", "block", "ls", "-s", sid, "--json"],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if res.returncode:
+            continue
+        try:
+            blocks = json.loads(res.stdout).get("blocks") or []
+        except ValueError:
+            continue
+        for block in blocks:
+            if block.get("creator_name") != "com.superlogical.terminal":
+                continue
+            bid = block.get("block_id")
+            if not bid:
+                continue
+            safe_bid = bid.replace("/", "_")
+            live_blocks.add(safe_bid)
+            proc_res = subprocess.run(
+                [rex, "--autostart=false", "block", "call", "-s", sid, "-b", bid, "process"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            if proc_res.returncode:
+                continue
+            try:
+                proc = json.loads(proc_res.stdout)
+            except ValueError:
+                continue
+            if proc.get("last_exit") is not None:
+                continue
+            child = proc.get("child") or {}
+            child_pid = child.get("pid")
+            if not child_pid:
+                continue
+            foreground = proc.get("foreground") or {}
+            recorded = ""
+            rec_path = os.path.join(state_dir, safe_bid)
+            if os.path.isfile(rec_path):
+                with contextlib.suppress(OSError):
+                    with open(rec_path) as f:
+                        recorded = f.read().strip()
+            seen: set[str] = set()
+            for path in (foreground.get("cwd"), child.get("cwd"), recorded):
+                if path and path not in seen:
+                    seen.add(path)
+                    folders.append(({str(child_pid)}, path))
+    if not dry_run and os.path.isdir(state_dir):
+        with contextlib.suppress(OSError):
+            for name in os.listdir(state_dir):
+                if name not in live_blocks:
+                    with contextlib.suppress(OSError):
+                        os.unlink(os.path.join(state_dir, name))
+    return folders
+
+
 def own_pids() -> set[str]:
     """This process and its ancestors, among them the program of the terminal running it."""
     pids: set[str] = set()
@@ -449,7 +533,7 @@ def main() -> None:
             file=sys.stderr,
         )
 
-    folders = tmux_folders() + herdr_folders()
+    folders = tmux_folders() + herdr_folders() + rex_folders(dry_run=dry_run)
     busy_paths = [path for _, path in folders]
     # --self retires the worktree the caller's own terminal is in, not one
     # another terminal is in: a shell opened beside an agent starts where the
@@ -469,7 +553,7 @@ def main() -> None:
             keep(path, "a stash is parked on it — git status does not show one")
             return False
         if in_use(path, busy_paths):
-            keep(path, "a tmux pane or Herdr terminal is still in it")
+            keep(path, "a tmux pane, Herdr terminal, or Rex block is still in it")
             return False
 
         reflog_ref = f"refs/heads/{branch}" if branch else "HEAD"

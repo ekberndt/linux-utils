@@ -153,6 +153,14 @@ def main() -> None:
     if terminal and hc:
         subprocess.run([hc, "label", terminal, f"agent_dir={worktree_dir}"], capture_output=True, check=False)
 
+    # Rex terminal blocks have no custom label map; record the worktree keyed
+    # by block ID so cleanup keeps it while the block is live.
+    rex_block = os.environ.get("REX_BLOCK")
+    if rex_block:
+        state_dir = Path.home() / ".agents" / "rex" / "agent-dirs"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / rex_block.replace("/", "_")).write_text(f"{worktree_dir}\n")
+
     if previous_branch:
         suffix = f" ({previous_sha})" if previous_sha else ""
         print(f"Previous branch preserved: {previous_branch}{suffix}")
