@@ -15,9 +15,9 @@ trap 'rm -rf -- "$tmp"' EXIT
 
 git_q() { git -c user.email=t@t -c user.name=t "$@"; }
 
-# A stub hc ahead of any real one, so the Herdr terminals of whoever runs the
-# tests never count. herdr.json holds what `hc get` says of each live terminal;
-# without it the stub fails as hc does when no core runs.
+# Stub hc and rex ahead of any real ones, so the Herdr terminals and Rex blocks
+# of whoever runs the tests never count. herdr.json and rex.json hold what each
+# stub reports; without them the stub fails as when no server runs.
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/hc" <<EOF
 #!/usr/bin/env python3
@@ -31,9 +31,34 @@ if sys.argv[1] == "ls":
 elif sys.argv[1] == "get":
     print(json.dumps(next(t for t in terminals if t["address"] == sys.argv[2])))
 EOF
-chmod +x "$tmp/bin/hc"
+cat > "$tmp/bin/rex" <<EOF
+#!/usr/bin/env python3
+import json, sys
+args = sys.argv[1:]
+if args and args[0] == "--autostart=false":
+    args = args[1:]
+try:
+    sessions = json.load(open("$tmp/rex.json"))
+except FileNotFoundError:
+    sys.exit("rex: no server is running")
+if args[:1] == ["ls"]:
+    print(json.dumps({"sessions": [{"session_id": s["session_id"]} for s in sessions]}))
+elif args[:2] == ["block", "ls"]:
+    sid = args[args.index("-s") + 1]
+    s = next(s for s in sessions if s["session_id"] == sid)
+    print(json.dumps({"blocks": [{k: b[k] for k in ("block_id", "creator_name")} for b in s["blocks"]]}))
+elif args[:2] == ["block", "call"]:
+    sid = args[args.index("-s") + 1]
+    bid = args[args.index("-b") + 1]
+    s = next(s for s in sessions if s["session_id"] == sid)
+    b = next(b for b in s["blocks"] if b["block_id"] == bid)
+    print(json.dumps(b["process"]))
+EOF
+chmod +x "$tmp/bin/hc" "$tmp/bin/rex"
 echo '[]' > "$tmp/herdr.json"
+echo '[]' > "$tmp/rex.json"
 export PATH="$tmp/bin:$PATH"
+unset REX_BIN_DIR
 
 # A real remote, so "pushed" and "merged" mean what they mean in a clone.
 git init -q --bare -b main "$tmp/origin.git"
@@ -225,11 +250,11 @@ finished='{"address": "t8", "state": "finished", "cwd": "/x", "labels": {}}'
 echo "[$(herdr_terminal t9 999999 "$tmp/wt-herdr/src" ""), $finished]" > "$tmp/herdr.json"
 out="$(cd "$repo" && bash "$cleanup" 2>&1)"
 assert_contains "a worktree a Herdr terminal's program is in stays" "$out" \
-    "$tmp/wt-herdr: a tmux pane or Herdr terminal is still in it"
+    "$tmp/wt-herdr: a tmux pane, Herdr terminal, or Rex block is still in it"
 echo "[$(herdr_terminal t9 999999 "$repo" "$tmp/wt-herdr")]" > "$tmp/herdr.json"
 out="$(cd "$repo" && bash "$cleanup" 2>&1)"
 assert_contains "so does one a Herdr agent's label names" "$out" \
-    "$tmp/wt-herdr: a tmux pane or Herdr terminal is still in it"
+    "$tmp/wt-herdr: a tmux pane, Herdr terminal, or Rex block is still in it"
 # This test's shell stands in for the agent: cleanup runs below it, as it runs
 # below the agent whose terminal asks for --self.
 echo "[$(herdr_terminal t9 $$ "$tmp/wt-herdr" "$tmp/wt-herdr")]" > "$tmp/herdr.json"
@@ -241,11 +266,48 @@ echo "[$(herdr_terminal t9 $$ "$tmp/wt-herdr" "$tmp/wt-herdr"), $(herdr_terminal
     > "$tmp/herdr.json"
 out="$(cd "$tmp/wt-herdr" && bash "$cleanup" --self --dry-run 2>&1)"
 assert_contains "--self keeps it while another terminal is in it" "$out" \
-    "$tmp/wt-herdr: a tmux pane or Herdr terminal is still in it"
+    "$tmp/wt-herdr: a tmux pane, Herdr terminal, or Rex block is still in it"
 rm "$tmp/herdr.json"
 out="$(cd "$repo" && bash "$cleanup" 2>&1)"
 assert_contains "with no Herdr core running, it goes" "$out" "removed $tmp/wt-herdr (feat/herdr)"
 echo '[]' > "$tmp/herdr.json"
+
+# Rex blocks work the same way: foreground/child cwd or the worktree helper's
+# recorded agent-dirs entry keeps merged work while the block is live.
+git_q -C "$repo" fetch -q origin
+git_q -C "$repo" worktree add -q "$tmp/wt-rex" -b feat/rex origin/main
+git_q -C "$tmp/wt-rex" commit -q --allow-empty -m rex-work
+git_q -C "$tmp/wt-rex" push -q origin feat/rex:main
+mkdir -p "$tmp/wt-rex/src" "$tmp/rex-home/.agents/rex/agent-dirs"
+rex_block() {
+    printf '{"block_id": "%s", "creator_name": "com.superlogical.terminal", "process": {"last_exit": null, "child": {"pid": %s, "cwd": "%s"}, "foreground": {"pid": %s, "cwd": "%s"}}}' \
+        "$1" "$2" "$3" "$2" "$4"
+}
+rex_exited='{"block_id": "block:b8", "creator_name": "com.superlogical.terminal", "process": {"last_exit": {"exit_code": 0}, "child": {"pid": 999997, "cwd": "/x"}}}'
+echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 999999 "$repo" "$tmp/wt-rex/src"), $rex_exited]}]" > "$tmp/rex.json"
+out="$(cd "$repo" && HOME="$tmp/rex-home" bash "$cleanup" 2>&1)"
+assert_contains "a worktree a Rex block's foreground process is in stays" "$out" \
+    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+printf '%s\n' "$tmp/wt-rex" > "$tmp/rex-home/.agents/rex/agent-dirs/block:b9"
+printf '%s\n' "$tmp/wt-rex" > "$tmp/rex-home/.agents/rex/agent-dirs/block:stale"
+echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 999999 "$repo" "$repo")]}]" > "$tmp/rex.json"
+out="$(cd "$repo" && HOME="$tmp/rex-home" bash "$cleanup" 2>&1)"
+assert_contains "so does one a Rex block's recorded agent_dir names" "$out" \
+    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+assert_eq "stale Rex agent-dir records for closed blocks are pruned" \
+    "$([ -e "$tmp/rex-home/.agents/rex/agent-dirs/block:stale" ] && echo present)" ""
+echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 $$ "$tmp/wt-rex" "$tmp/wt-rex")]}]" > "$tmp/rex.json"
+out="$(cd "$tmp/wt-rex" && HOME="$tmp/rex-home" bash "$cleanup" --self --dry-run 2>&1)"
+assert_contains "--self retires the worktree its own Rex block is in" "$out" \
+    "would remove $tmp/wt-rex (feat/rex)"
+echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 $$ "$tmp/wt-rex" "$tmp/wt-rex"), $(rex_block block:b10 999998 "$tmp/wt-rex" "$tmp/wt-rex")]}]" > "$tmp/rex.json"
+out="$(cd "$tmp/wt-rex" && HOME="$tmp/rex-home" bash "$cleanup" --self --dry-run 2>&1)"
+assert_contains "--self keeps it while another Rex block is in it" "$out" \
+    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+rm "$tmp/rex.json"
+out="$(cd "$repo" && HOME="$tmp/rex-home" bash "$cleanup" 2>&1)"
+assert_contains "with no Rex server running, it goes" "$out" "removed $tmp/wt-rex (feat/rex)"
+echo '[]' > "$tmp/rex.json"
 
 # GitHub squash-merges after an "Update branch" merge commit: headRefOid on the
 # PR points at GitHub's server-side merge commit, not the local branch tip,

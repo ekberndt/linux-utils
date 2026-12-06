@@ -231,6 +231,28 @@ hook wiring); ask the user before filling one.
   `bash tests/test_cleanup_worktrees.sh`; start a session from a Herdr
   terminal.
 
+### rex contract
+
+- **Where:** `skills/land/scripts/close_terminal.sh`,
+  `skills/cleanup/scripts/cleanup_worktrees.sh`,
+  `skills/worktree/scripts/start_feature_worktree.sh`, and the stub `rex` in
+  `tests/test_close_terminal.sh` and `tests/test_cleanup_worktrees.sh` rely on
+  `$REX_BLOCK`, `$REX_BIN_DIR`, `rex --autostart=false ls --json`,
+  `block ls -s <session> --json`, `block call -s <session_or_block> -b <block> process`
+  (`last_exit`, `child.pid`, `child.cwd`, `foreground.cwd`),
+  `block close -s <block> <block>`, and
+  `api call -s <block> session.new_block` (`flavor: "com.superlogical.terminal.shell"`,
+  `options.shell: "none"`, `options.command`, `options.exit.on_completion`,
+  `options.exit.quick_exit_threshold_ms`).
+- **Check:** `rex version`, `rex block --help`, `rex api describe session.new_block --json`,
+  `rex api describe block.close --json`, and `rex block types --json` for those
+  flags, methods and fields.
+- **Update:** the scripts, skills and stubs together.
+- **Verify:** `bash tests/test_close_terminal.sh`,
+  `bash tests/test_cleanup_worktrees.sh`,
+  `bash tests/test_start_feature_worktree.sh`; close a scratch Rex block via
+  `close_terminal.sh`.
+
 ### macOS app config (on the Mac)
 
 - **Where:** `macos/warp-settings.toml` (merged into `~/.warp/settings.toml`);

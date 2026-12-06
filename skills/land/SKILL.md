@@ -5,8 +5,8 @@ description: >
   fix red CI, resolve conflicts, answer review threads, keep the body
   template-shaped, approve, enable auto-merge with squash and re-enqueue until
   GitHub merges it, then, unless the session still has something open, retire
-  the worktree and its local branch and close the agent's terminal (tmux pane
-  or Herdr tab, archiving a Codex session). With nothing left to land, it only
+  the worktree and its local branch and close the agent's terminal (tmux pane,
+  Herdr tab, or Rex block, archiving a Codex session). With nothing left to land, it only
   closes the session. Use when the user says "/land", "land this", "ship
   this", "merge this PR", "babysit this PR", or "watch this PR until it
   merges".
@@ -268,8 +268,8 @@ No "will fix" / "acked". Reply after push when code changed. Do not skip threads
 Only once every PR you are landing is **MERGED**. Retire the worktree with the
 `cleanup` skill's helper, not `git worktree remove`. It removes a checkout and
 its local branch only when nothing would be lost — uncommitted, stashed or
-unpushed work, a non-empty `data/` or `outputs/`, another agent's tmux pane or
-Herdr terminal — and it also retires every other worktree in the repo whose
+unpushed work, a non-empty `data/` or `outputs/`, another agent's tmux pane,
+Herdr terminal, or Rex block — and it also retires every other worktree in the repo whose
 work has merged.
 
 First decide whether the session is finished (**Close the session**). If
@@ -318,10 +318,11 @@ last command:
 bash "${AGENTS_CONFIG_DIR:-$HOME/.agents}/skills/land/scripts/close_terminal.sh"
 ```
 
-- `close_terminal.sh` closes the tmux pane or Herdr terminal (and its tab) this
-  agent runs in, whichever is nearer above it in the process tree, so a
-  `TMUX_PANE` or `HC_TERMINAL_ID` inherited from elsewhere never closes
-  someone else's. Outside both it says so and closes nothing; end with the
+- `close_terminal.sh` closes the tmux pane, Herdr terminal (and its tab), or
+  Rex block (and its tab when it is the last pane) this agent runs in,
+  whichever is nearer above it in the process tree, so a `TMUX_PANE`,
+  `HC_TERMINAL_ID`, or `REX_BLOCK` inherited from elsewhere never closes
+  someone else's. Outside all three it says so and closes nothing; end with the
   report.
 - Under Codex it also archives the session, as `/archive` does, once the agent
   has ended: Codex refuses to archive a thread during its own turn. Codex
