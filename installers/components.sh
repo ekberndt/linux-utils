@@ -38,6 +38,7 @@ COMPONENTS=(
     "agy|Antigravity CLI|no|agy"
     "herdr-core|herdr-core (hc)|no|herdr-core"
     "herdr|Herdr app|no|herdr-app"
+    "rex|Rex|yes|rex"
     "ollama|Ollama|yes|-"
     "cargo|Rust and Cargo packages|yes|rustup"
     "zoxide|zoxide|no|zoxide"

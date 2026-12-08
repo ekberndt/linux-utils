@@ -59,7 +59,8 @@ The code is the truth; fix the doc.
   (the contract in `installers/installers.md`). A channel with no upgrade step
   is the finding; today that is Neovim under `/opt`, the root path of
   `installers/lazyvim/install.sh`, installed once and never upgraded. The
-  Herdr app (`installers/herdr/install.sh`) updates itself by design.
+  Herdr app (`installers/herdr/install.sh`) and macOS Rex.app
+  (`installers/rex/install.sh`, `macos/brew.txt`) update themselves by design.
 
 ### Agent CLI config
 

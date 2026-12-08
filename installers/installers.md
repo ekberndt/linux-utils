@@ -64,6 +64,7 @@ The datacenter profile targets root-owned, headless GPU instances. It installs:
 - Rustup, stable Rust, and the configured Cargo tools
 - GitHub CLI, Claude Code, Codex, Grok Build, and Antigravity CLI
 - herdr-core, so the Herdr app can run agents there over SSH
+- Rex, the terminal multiplexer and server
 - Bazelisk, buildtools, and zoxide
 - current stable Neovim, LazyVim, and Tree-sitter CLI
 - tmux persistence and all tracked config
@@ -76,7 +77,7 @@ desktop apps, OpenRGB, Ollama, Tailscale, and RealSense are excluded.
 
 The workstation profile installs base packages, Ubuntu's recommended NVIDIA
 driver when NVIDIA hardware is present, Docker and its NVIDIA runtime,
-Homebrew tools, local AI and robotics tools, herdr-core, editor, tmux, and
+Homebrew tools, local AI and robotics tools, herdr-core, Rex, editor, tmux, and
 config, and upgrades snaps, Flatpak apps, and global npm, pnpm, pip, and pipx
 packages. It also installs OpenSSH server and configures public-key-only login.
 Personal desktop apps are explicit: `bash installers/installer.sh workstation
@@ -173,6 +174,10 @@ Notable component contracts:
   the core and its `hc` CLI, all a machine the app reaches over SSH needs, and
   updates an installed one with `hc update`, which keeps running terminals.
   Both run on Linux and macOS.
+- `rex` runs Superlogical's install script on Linux to add the Rex APT
+  repository and install `rex` (the `apt` component upgrades it afterwards),
+  and installs the `rex-app` Homebrew cask on macOS (the app updates itself,
+  and [`macos/brew.txt`](../macos/brew.txt) includes it on a plain macOS run).
 - `lazyvim` uses Homebrew on a workstation and macOS. As root on Linux it
   installs Neovim's official release under `/opt` and Tree-sitter CLI through
   NodeSource npm. On every target it installs the LazyVim starter under

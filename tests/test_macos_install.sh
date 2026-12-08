@@ -108,6 +108,7 @@ assert_contains "taps third-party formula tap" "$(< "$BREW_LOG")" "tap FelixKrat
 assert_contains "trusts tapped formula before install" "$(< "$BREW_LOG")" "trust --formula FelixKratz/formulae/borders"
 assert_contains "installs tapped formula" "$(< "$BREW_LOG")" "FelixKratz/formulae/borders"
 assert_contains "installs cask" "$(< "$BREW_LOG")" "install --cask scroll-reverser"
+assert_contains "installs rex-app cask" "$(< "$BREW_LOG")" "rex-app"
 assert_contains "a stale Homebrew index is refreshed" "$(< "$BREW_LOG")" "update"
 assert_contains "a plain run checks global npm packages" "$(< "$MANAGER_LOG")" "npm outdated -g"
 assert_contains "a plain run checks global pnpm packages" "$(< "$MANAGER_LOG")" "pnpm list -g --depth=0 --json"
@@ -238,6 +239,7 @@ assert_contains "list names macOS install" "$targets" "install"
 assert_contains "list names macOS config" "$targets" "config"
 assert_contains "list names cross-platform agy component" "$targets" "agy"
 assert_contains "list names cross-platform lazyvim component" "$targets" "lazyvim"
+assert_contains "list names cross-platform rex component" "$targets" "rex"
 assert_not_contains "list leaves out Linux-only components" "$targets" "Docker Engine"
 
 plan_agy="$(installer plan agy)"
@@ -246,6 +248,9 @@ assert_not_contains "component plan omits Homebrew" "$plan_agy" "Homebrew packag
 
 plan_lazyvim="$(installer plan lazyvim)"
 assert_contains "component plan names Neovim and LazyVim" "$plan_lazyvim" "Neovim and LazyVim"
+
+plan_rex="$(installer plan rex)"
+assert_contains "component plan names Rex" "$plan_rex" "Rex"
 
 assert_contains     "injects shared permissions into Claude settings"     "$(< "$tmp/home/.claude/settings.json")"     '"Bash(git status *)"'
 assert_contains     "gives OpenCode deny rules in its own format"     "$(< "$tmp/home/.config/opencode/opencode.jsonc")"     '"resource": "rm *"'
