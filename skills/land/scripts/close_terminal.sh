@@ -12,8 +12,10 @@ set -euo pipefail
 # archives it afterwards, from outside the agent's process tree.
 
 # Agent shells inherit the Herdr core's PATH, which lacks ~/.local/bin, where
-# hc, rex and codex link themselves.
-PATH="$PATH:$HOME/.local/bin${REX_BIN_DIR:+:$REX_BIN_DIR}"
+# hc, rex and codex link themselves; on macOS the Rex CLI lives inside the
+# bundled Rex Server.app unless REX_BIN_DIR is inherited.
+rex_macos_dir="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+PATH="$PATH:$HOME/.local/bin${REX_BIN_DIR:+:$REX_BIN_DIR}:$rex_macos_dir"
 
 tmux_pid=""
 if [[ -n "${TMUX_PANE:-}" ]]; then
@@ -77,8 +79,12 @@ pid=$$
 while [[ -n "$pid" && "$pid" -gt 1 ]]; do
     # Everything a Codex agent starts inherits CODEX_THREAD_ID, so it names this
     # agent's session only when a codex process sits at or below the terminal.
-    if [[ "$(ps -o comm= -p "$pid")" == codex ]]; then
-        archive="retry $(printf %q "$(command -v codex)") archive $(printf %q "$CODEX_THREAD_ID")"
+    # macOS `ps -o comm=` prints the executable path; Linux prints its basename.
+    comm="$(ps -o comm= -p "$pid" 2>/dev/null || true)"
+    comm="${comm#"${comm%%[![:space:]]*}"}"
+    comm="${comm%"${comm##*[![:space:]]}"}"
+    if [[ "${comm##*/}" == codex && -n "${CODEX_THREAD_ID:-}" ]] && codex_bin="$(command -v codex)"; then
+        archive="retry $(printf %q "$codex_bin") archive $(printf %q "$CODEX_THREAD_ID")"
     fi
     if [[ "$pid" == "$tmux_pid" ]]; then
         exec tmux run-shell -b "$retry; tmux kill-pane -t $(printf %q "$TMUX_PANE"); $archive"

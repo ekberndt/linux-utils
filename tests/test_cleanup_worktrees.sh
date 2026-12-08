@@ -304,9 +304,51 @@ echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 $$ "$t
 out="$(cd "$tmp/wt-rex" && HOME="$tmp/rex-home" bash "$cleanup" --self --dry-run 2>&1)"
 assert_contains "--self keeps it while another Rex block is in it" "$out" \
     "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+
+# On macOS child is root /usr/bin/login with no cwd and the shell lives in ancestors.
+rex_macos_block='{"block_id": "block:b11", "creator_name": "com.superlogical.terminal", "process": {"last_exit": null, "child": {"pid": 999996, "name": "login"}, "foreground": {"pid": 999995, "name": "sudo"}, "ancestors": [{"pid": 999994, "name": "zsh", "cwd": "'"$tmp/wt-rex"'"}, {"pid": 999996, "name": "login"}]}}'
+echo "[{\"session_id\": \"session:s1\", \"blocks\": [$rex_macos_block]}]" > "$tmp/rex.json"
+out="$(cd "$repo" && HOME="$tmp/rex-home" bash "$cleanup" 2>&1)"
+assert_contains "a worktree a Rex block's ancestor shell is in stays" "$out" \
+    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+
+# Outside a Rex terminal on macOS, REX_BIN_DIR is unset and rex lives inside the
+# bundled Rex Server.app rather than on PATH.
+macos_rex_home="$tmp/rex-macos-home"
+macos_rex_dir="$macos_rex_home/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+mkdir -p "$macos_rex_dir" "$tmp/bin-no-rex"
+cp "$tmp/bin/hc" "$tmp/bin-no-rex/hc"
+cp "$tmp/bin/rex" "$macos_rex_dir/rex"
+no_rex_path="$tmp/bin-no-rex:$(python3 -c '
+import os, sys
+print(":".join(p for p in sys.argv[1].split(":") if p and not os.access(os.path.join(p, "rex"), os.X_OK)))
+' "$PATH")"
+out="$(cd "$repo" && HOME="$macos_rex_home" PATH="$no_rex_path" bash "$cleanup" 2>&1)"
+assert_contains "cleanup finds macOS bundled rex when PATH and REX_BIN_DIR omit it" "$out" \
+    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+
+# An agent launched in the primary checkout records its worktree in agent-dirs.
+# --self run from the primary checkout still waives its own block (and clears
+# the recorded pointer once gone) while keeping a worktree held by another block.
+printf '%s\n' "$tmp/wt-rex" > "$tmp/rex-home/.agents/rex/agent-dirs/block:b9"
+echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 $$ "$repo" "$repo"), $(rex_block block:b10 999998 "$tmp/wt-rex" "$tmp/wt-rex")]}]" > "$tmp/rex.json"
+out="$(cd "$repo" && HOME="$tmp/rex-home" REX_BLOCK=block:b9 bash "$cleanup" --self --dry-run 2>&1)"
+assert_contains "--self from primary still keeps a worktree another Rex block holds" "$out" \
+    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 $$ "$repo" "$repo")]}]" > "$tmp/rex.json"
+out="$(cd "$repo" && HOME="$tmp/rex-home" REX_BLOCK=block:b9 bash "$cleanup" --self 2>&1)"
+assert_contains "--self from primary retires the worktree its own Rex agent_dir names" "$out" \
+    "removed $tmp/wt-rex (feat/rex)"
+assert_eq "and unlinks its own Rex agent-dir record" \
+    "$([ -e "$tmp/rex-home/.agents/rex/agent-dirs/block:b9" ] && echo present)" ""
+
+git_q -C "$repo" fetch -q origin
+git_q -C "$repo" worktree add -q "$tmp/wt-rex-nosrv" -b feat/rex-nosrv origin/main
+git_q -C "$tmp/wt-rex-nosrv" commit -q --allow-empty -m rex-nosrv-work
+git_q -C "$tmp/wt-rex-nosrv" push -q origin feat/rex-nosrv:main
 rm "$tmp/rex.json"
 out="$(cd "$repo" && HOME="$tmp/rex-home" bash "$cleanup" 2>&1)"
-assert_contains "with no Rex server running, it goes" "$out" "removed $tmp/wt-rex (feat/rex)"
+assert_contains "with no Rex server running, it goes" "$out" "removed $tmp/wt-rex-nosrv (feat/rex-nosrv)"
 echo '[]' > "$tmp/rex.json"
 
 # GitHub squash-merges after an "Update branch" merge commit: headRefOid on the

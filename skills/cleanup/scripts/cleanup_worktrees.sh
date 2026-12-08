@@ -124,13 +124,17 @@ def herdr_folders() -> list[tuple[set[str], str]]:
 
 
 def rex_folders(dry_run: bool = False) -> list[tuple[set[str], str]]:
-    """Each live Rex terminal block's folders on this machine, with its child
-    process pid: where its foreground and shell processes run, plus the checkout
-    the worktree helper recorded for that block."""
+    """Each live Rex terminal block's folders on this machine, with its process
+    tree pids: where its foreground, child, and ancestor processes run, plus
+    the checkout the worktree helper recorded for that block."""
+    rex_macos_dir = os.path.expanduser(
+        "~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+    )
     rex = (
         shutil.which("rex")
         or (os.environ.get("REX_BIN_DIR") and shutil.which("rex", path=os.environ["REX_BIN_DIR"]))
         or shutil.which("rex", path=os.path.expanduser("~/.local/bin"))
+        or shutil.which("rex", path=rex_macos_dir)
     )
     if not rex:
         return []
@@ -183,8 +187,13 @@ def rex_folders(dry_run: bool = False) -> list[tuple[set[str], str]]:
             if proc.get("last_exit") is not None:
                 continue
             child = proc.get("child") or {}
-            child_pid = child.get("pid")
-            if not child_pid:
+            ancestors = proc.get("ancestors") or []
+            block_pids = {
+                str(p)
+                for p in (child.get("pid"), *(a.get("pid") for a in ancestors if isinstance(a, dict)))
+                if p
+            }
+            if not block_pids:
                 continue
             foreground = proc.get("foreground") or {}
             recorded = ""
@@ -194,10 +203,16 @@ def rex_folders(dry_run: bool = False) -> list[tuple[set[str], str]]:
                     with open(rec_path) as f:
                         recorded = f.read().strip()
             seen: set[str] = set()
-            for path in (foreground.get("cwd"), child.get("cwd"), recorded):
+            # On macOS child is root /usr/bin/login with no cwd; the shell lives in ancestors.
+            for path in (
+                foreground.get("cwd"),
+                child.get("cwd"),
+                *(a.get("cwd") for a in ancestors if isinstance(a, dict)),
+                recorded,
+            ):
                 if path and path not in seen:
                     seen.add(path)
-                    folders.append(({str(child_pid)}, path))
+                    folders.append((block_pids, path))
     if not dry_run and os.path.isdir(state_dir):
         with contextlib.suppress(OSError):
             for name in os.listdir(state_dir):
@@ -618,13 +633,16 @@ def main() -> None:
     kept = 0
     self_entry: tuple[str, str] | None = None
 
+    # --self also waives this terminal's recorded agent_dir when run from the
+    # primary checkout, while still keeping worktrees any other terminal holds.
+    active_busy = others_paths if include_self else busy_paths
     for path, branch, _ in worktrees:
         if path == primary:
             keep(path, "the main checkout")
             kept += 1
         elif path == current:
             self_entry = (path, branch)
-        elif consider(path, branch, busy_paths):
+        elif consider(path, branch, active_busy):
             gone.append(path)
         else:
             kept += 1
@@ -644,6 +662,14 @@ def main() -> None:
                     )
             else:
                 kept += 1
+
+    if not dry_run and gone and (rex_block := os.environ.get("REX_BLOCK")):
+        rec_path = os.path.expanduser(f"~/.agents/rex/agent-dirs/{rex_block.replace('/', '_')}")
+        with contextlib.suppress(OSError):
+            with open(rec_path) as f:
+                recorded_dir = f.read().strip()
+            if recorded_dir in gone:
+                os.unlink(rec_path)
 
     # The worktree skill puts new worktrees in one folder beside the primary
     # checkout; it goes with its last worktree so a finished repo leaves nothing

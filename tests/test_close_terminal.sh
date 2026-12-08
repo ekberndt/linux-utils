@@ -70,14 +70,12 @@ cat > "$tmp/bin/codex" <<EOF
 #!/bin/bash
 echo "codex \$*" >> "$tmp/log"
 EOF
-# The agent between the terminal and the script, named the way ps reports it.
+# The agent between the terminal and the script, named the way ps reports it on
+# both Linux (comm = basename) and macOS (comm = executable path).
 mkdir -p "$tmp/claude" "$tmp/codex"
-cat > "$tmp/claude/claude" <<'EOF'
-#!/bin/bash
-bash "$1"
-EOF
-cp "$tmp/claude/claude" "$tmp/codex/codex"
-chmod +x "$tmp/bin/tmux" "$tmp/bin/hc" "$tmp/bin/rex" "$tmp/bin/codex" "$tmp/claude/claude" "$tmp/codex/codex"
+ln -s "$(command -v bash)" "$tmp/claude/claude"
+ln -s "$(command -v bash)" "$tmp/codex/codex"
+chmod +x "$tmp/bin/tmux" "$tmp/bin/hc" "$tmp/bin/rex" "$tmp/bin/codex"
 
 # close_with <tmux: near|far|none|unset> <herdr: near|far|none|unset> <rex: near|far|none|unset> <agent: claude|codex>
 # Every agent carries a CODEX_THREAD_ID, as any agent started from Codex does.
@@ -91,7 +89,7 @@ close_with() {
     echo "$3" > "$tmp/rex_is"
     : > "$tmp/log"
     # shellcheck disable=SC2016 # Expanded by the intermediate bash.
-    env -i "${env[@]}" bash -c 'echo $$ > "$1"; "$2" "$3"' _ "$tmp/near" "$tmp/$4/$4" "$close" 2>&1
+    env -i "${env[@]}" bash -c 'echo $$ > "$1"; "$2" -c "bash \"\$1\"; exit \$?" _ "$3"' _ "$tmp/near" "$tmp/$4/$4" "$close" 2>&1
 }
 
 close_with near unset unset claude >/dev/null
@@ -154,5 +152,33 @@ assert_contains "a Codex agent in tmux archives its session after the pane goes"
 close_with unset unset near codex >/dev/null
 assert_contains "a Codex agent in Rex archives its session after the block closes" \
     "$(sed -n '/block close -s block:b9/,$p' "$tmp/log")" "codex archive thread-1"
+
+# A Codex process without CODEX_THREAD_ID must still close its Rex block cleanly.
+echo unset > "$tmp/tmux_is"
+echo unset > "$tmp/herdr_is"
+echo near > "$tmp/rex_is"
+: > "$tmp/log"
+# shellcheck disable=SC2016 # Expanded by the intermediate bash.
+env -i HOME="$tmp" PATH="$tmp/bin:$PATH" REX_BLOCK=block:b9 \
+    bash -c 'echo $$ > "$1"; "$2" -c "bash \"\$1\"; exit \$?" _ "$3"' _ "$tmp/near" "$tmp/codex/codex" "$close" >/dev/null 2>&1
+assert_eq "a Codex agent without CODEX_THREAD_ID still exits cleanly" "$?" "0"
+assert_contains "and still closes its Rex block" "$(< "$tmp/log")" "block close -s block:b9 block:b9"
+assert_not_contains "without archiving anything" "$(< "$tmp/log")" "archive"
+
+# On macOS Rex installs its CLI inside the bundled Rex Server.app, so
+# close_terminal.sh must still find it when PATH and REX_BIN_DIR omit it.
+macos_rex_dir="$tmp/macos-home/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+mkdir -p "$macos_rex_dir"
+cp "$tmp/bin/rex" "$macos_rex_dir/rex"
+no_rex_path="$(python3 -c '
+import os, sys
+print(":".join(p for p in sys.argv[1].split(":") if p and not os.access(os.path.join(p, "rex"), os.X_OK)))
+' "$PATH")"
+: > "$tmp/log"
+# shellcheck disable=SC2016 # Expanded by the intermediate bash.
+env -i HOME="$tmp/macos-home" PATH="$no_rex_path" REX_BLOCK=block:b9 \
+    bash -c 'echo $$ > "$1"; "$2" -c "bash \"\$1\"; exit \$?" _ "$3"' _ "$tmp/near" "$tmp/claude/claude" "$close" >/dev/null 2>&1
+assert_eq "a Rex agent finds the macOS bundled rex when REX_BIN_DIR is unset" "$?" "0"
+assert_contains "and closes its Rex block via that binary" "$(< "$tmp/log")" "block close -s block:b9 block:b9"
 
 test_result
