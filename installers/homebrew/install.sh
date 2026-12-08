@@ -50,7 +50,7 @@ ensure_homebrew() {
     install_dependencies
 
     echo "Installing Homebrew..."
-    if ! NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL "$BREW_INSTALL_URL")"; then
+    if ! env -u HOMEBREW_NO_SUDO NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL "$BREW_INSTALL_URL")"; then
         print_error "Failed to install Homebrew"
         exit 1
     fi

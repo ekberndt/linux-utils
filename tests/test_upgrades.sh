@@ -446,12 +446,19 @@ case ":$PATH:" in
     *) echo "ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH $pnpm_home" >&2; exit 1 ;;
 esac
 case "$*" in
+    "list -g --depth=0 --json")
+        [[ -e "$STUB/pnpm-list-fails" ]] && { echo "ERR_PNPM_LIST_FAIL"; exit 1; }
+        cat "$STUB/pnpm-list"
+        ;;
     "outdated -g --format json")
         cat "$STUB/pnpm-outdated"
         [[ "$(cat "$STUB/pnpm-outdated")" == "{}" ]] || exit 1
         ;;
     "update -g") [[ -e "$STUB/pnpm-fails" ]] && exit 1; echo "{}" > "$STUB/pnpm-outdated" ;;
 esac
+EOF
+cat > "$STUB/pnpm-list" <<'EOF'
+[{"path": "/home/user/.local/share/pnpm/global/5", "private": false, "dependencies": {"typescript": {"version": "5.6.2"}, "eslint": {"version": "8.57.0"}}}]
 EOF
 cat > "$STUB/pnpm-outdated" <<'EOF'
 {
@@ -476,11 +483,35 @@ assert_eq "PNPM_HOME puts its global bin dir on PATH" "$rc" "0"
 component pnpm XDG_DATA_HOME="$tmp/data"
 assert_eq "XDG_DATA_HOME puts its pnpm global bin dir on PATH" "$rc" "0"
 
+# No global packages installed: pnpm outdated -g fails with no manifest, so
+# listing globally first keeps an unused pnpm current without hitting outdated.
+echo '[{"path": "/home/user/.local/share/pnpm/global/5", "private": false}]' > "$STUB/pnpm-list"
+echo " ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND" > "$STUB/pnpm-outdated"
+component pnpm
+assert_eq "no global pnpm packages succeeds" "$rc" "0"
+assert_not_contains "no global pnpm packages skips pnpm outdated" "$calls" "outdated -g"
+assert_eq "no global pnpm packages reads already current" "$records" ""
+
+touch "$STUB/pnpm-list-fails"
+component pnpm
+assert_eq "a failed pnpm list fails the component" "$rc" "1"
+assert_contains "a failed pnpm list says so" "$records" \
+    "$(errored "Could not list global pnpm packages")"
+assert_contains "a failed pnpm list surfaces pnpm's message" "$(< "$tmp/out")" "ERR_PNPM_LIST_FAIL"
+rm "$STUB/pnpm-list-fails"
+
+cat > "$STUB/pnpm-list" <<'EOF'
+[{"path": "/home/user/.local/share/pnpm/global/5", "private": false, "dependencies": {"typescript": {"version": "5.6.2"}}}]
+EOF
 echo " ERR_PNPM_META_FETCH_FAIL" > "$STUB/pnpm-outdated"
 component pnpm
 assert_eq "an unreadable pnpm check fails" "$rc" "1"
 assert_contains "an unreadable pnpm check says so" "$records" \
     "$(errored "Could not check global pnpm packages for upgrades")"
+assert_contains "an unreadable pnpm check surfaces pnpm's message" "$(< "$tmp/out")" \
+    "ERR_PNPM_META_FETCH_FAIL"
+assert_not_contains "an unreadable pnpm check prints no Python traceback" "$(< "$tmp/out")" \
+    "JSONDecodeError"
 
 printf '{"typescript": {"current": "5.6.2", "wanted": "5.7.0"}}\n' > "$STUB/pnpm-outdated"
 touch "$STUB/pnpm-fails"
@@ -491,32 +522,43 @@ rm "$STUB/pnpm-fails" "$tmp/bin/pnpm"
 
 # --- pip: --user packages ----------------------------------------------------
 
+command -v python3 > "$STUB/python3-bin"
 stub python3 <<'EOF'
 case "$*" in
     "-m pip --version") ;;
-    "-m pip list --user --outdated --format=columns") cat "$STUB/pip-outdated" ;;
+    "-m pip list --user --not-required --outdated --format=json") cat "$STUB/pip-outdated" ;;
     "-m pip list --user --format=freeze") cat "$STUB/pip-installed" ;;
     "-m pip index versions pip") [[ ! -e "$STUB/pip-offline" ]] ;;
-    "-m pip install --user --upgrade "*) [[ -e "$STUB/pip-fails" ]] && exit 1; bash "$DRAIN" pip-outdated pip ;;
+    "-m pip install --user --upgrade "*)
+        [[ -e "$STUB/pip-fails" ]] && exit 1
+        [[ -e "$STUB/pip-stuck" ]] || echo "[]" > "$STUB/pip-outdated"
+        ;;
+    *) exec "$(< "$STUB/python3-bin")" "$@" ;;
 esac
 EOF
 echo "requests==2.31.0" > "$STUB/pip-installed"
 cat > "$STUB/pip-outdated" <<'EOF'
-Package  Version Latest Type
--------- ------- ------ -----
-requests 2.31.0  2.32.3 wheel
+[
+  {"name": "requests", "version": "2.31.0", "latest_version": "2.32.3", "latest_filetype": "wheel"},
+  {"name": "localpkg", "version": "0.1.0", "latest_version": "1.0.0", "latest_filetype": "wheel", "editable_project_location": "/tmp/localpkg"},
+  {"name": "torchaudio", "version": "2.5.1+cu121", "latest_version": "2.11.1", "latest_filetype": "wheel"}
+]
 EOF
 component pip
 assert_eq "a pip upgrade succeeds" "$rc" "0"
-assert_contains "outdated user packages are upgraded" "$calls" \
+assert_contains "outdated top-level PyPI user packages are upgraded" "$calls" \
     "python3 -m pip install --user --upgrade requests"
+assert_not_contains "editable user packages are not overwritten from PyPI" "$calls" "localpkg"
+assert_not_contains "PEP 440 local-version packages are not overwritten from PyPI" "$calls" "torchaudio"
 assert_contains "a pip upgrade names old -> new" "$records" "$(updated "requests 2.31.0 -> 2.32.3")"
+assert_not_contains "editable user packages are not reported" "$records" "localpkg"
+assert_not_contains "PEP 440 local-version packages are not reported" "$records" "torchaudio"
 
 component pip VIRTUAL_ENV="$tmp/venv"
 assert_contains "an active virtualenv skips pip, saying why" "$records" "skipped"
 assert_not_contains "an active virtualenv asks pip nothing" "$calls" "pip list"
 
-: > "$STUB/pip-outdated"
+echo "[]" > "$STUB/pip-outdated"
 component pip
 assert_not_contains "nothing outdated runs no pip install" "$calls" "pip install"
 assert_eq "nothing outdated in pip reads already current" "$records" ""
@@ -534,8 +576,7 @@ component pip
 assert_not_contains "no user packages asks the index nothing" "$calls" "--outdated"
 echo "requests==2.31.0" > "$STUB/pip-installed"
 
-printf 'Package Version Latest Type\n------- ------- ------ -----\nrequests 2.31.0 2.32.3 wheel\n' \
-    > "$STUB/pip-outdated"
+echo '[{"name": "requests", "version": "2.31.0", "latest_version": "2.32.3"}]' > "$STUB/pip-outdated"
 touch "$STUB/pip-fails"
 component pip
 assert_eq "a failed pip upgrade fails the component" "$rc" "1"
@@ -547,19 +588,32 @@ rm "$STUB/pip-fails" "$tmp/bin/python3"
 
 stub pipx <<'EOF'
 case "$*" in
-    "list --short") cat "$STUB/pipx-list" ;;
+    "list --json") cat "$STUB/pipx-list" ;;
     "runpip black install --dry-run --upgrade pip") [[ ! -e "$STUB/pipx-offline" ]] ;;
     upgrade-all)
         [[ -e "$STUB/pipx-fails" ]] && exit 1
         [[ -e "$STUB/pipx-next" ]] && mv "$STUB/pipx-next" "$STUB/pipx-list"
         exit 0
         ;;
+    *) echo "unexpected pipx args: $*" >&2; exit 2 ;;
 esac
 EOF
-printf 'black 24.1.0\nruff 0.5.0\n' > "$STUB/pipx-list"
-printf 'black 24.2.0\nruff 0.5.0\n' > "$STUB/pipx-next"
+pipx_json() {
+    python3 -I -c '
+import json, sys
+venvs = {
+    name: {"metadata": {"main_package": {"package": name, "package_version": ver}}}
+    for arg in sys.argv[1:]
+    for name, ver in [arg.split("=", 1)]
+}
+print(json.dumps({"pipx_spec_version": "0.1", "venvs": venvs}))
+' "$@"
+}
+pipx_json black=24.1.0 ruff=0.5.0 > "$STUB/pipx-list"
+pipx_json black=24.2.0 ruff=0.5.0 > "$STUB/pipx-next"
 component pipx
 assert_eq "a pipx upgrade succeeds" "$rc" "0"
+assert_not_contains "pipx avoids --short (absent in pipx 1.0)" "$calls" "--short"
 assert_contains "a moved pipx app names old -> new" "$records" "$(updated "black 24.1.0 -> 24.2.0")"
 assert_not_contains "an unmoved pipx app is not reported" "$records" "ruff"
 
@@ -576,11 +630,12 @@ assert_contains "an unreachable index is not mistaken for current pipx apps" "$r
     "$(errored "Could not reach the package index to upgrade pipx apps")"
 rm "$STUB/pipx-offline"
 
-: > "$STUB/pipx-list"
+pipx_json > "$STUB/pipx-list"
 component pipx
+assert_eq "no pipx apps succeeds" "$rc" "0"
 assert_not_contains "no pipx apps runs no upgrade" "$calls" "upgrade-all"
 
-echo "black 24.2.0" > "$STUB/pipx-list"
+pipx_json black=24.2.0 > "$STUB/pipx-list"
 touch "$STUB/pipx-fails"
 component pipx
 assert_eq "a failed pipx upgrade fails the component" "$rc" "1"
@@ -597,9 +652,15 @@ case "$*" in
         [[ -e "$STUB/uv-next" ]] && mv "$STUB/uv-next" "$STUB/uv-version"
         exit 0
         ;;
-    "tool list") cat "$STUB/uv-tools" ;;
-    "tool list --outdated") cat "$STUB/uv-outdated" ;;
-    "tool upgrade --all") mv "$STUB/uv-tools-next" "$STUB/uv-tools" ;;
+    "tool list")
+        [[ -s "$STUB/uv-tools" ]] && cat "$STUB/uv-tools" || echo "No tools installed" >&2
+        ;;
+    "tool upgrade --all")
+        [[ -e "$STUB/uv-upgrade-fails" ]] && exit 1
+        [[ -e "$STUB/uv-tools-next" ]] && mv "$STUB/uv-tools-next" "$STUB/uv-tools"
+        exit 0
+        ;;
+    *) echo "unexpected uv args: $*" >&2; exit 2 ;;
 esac
 EOF
 mkdir -p "$tmp/home/.config/uv"
@@ -607,19 +668,33 @@ touch "$tmp/home/.config/uv/uv-receipt.json"
 echo 0.13.8 > "$STUB/uv-version"
 echo 0.13.9 > "$STUB/uv-next"
 printf 'wandb v0.19.0\n- wandb\n- wb\n' > "$STUB/uv-tools"
-printf 'wandb v0.19.0 [latest: 0.19.1]\n- wandb\n- wb\n' > "$STUB/uv-outdated"
 printf 'wandb v0.19.1\n- wandb\n- wb\n' > "$STUB/uv-tools-next"
 component uv
 assert_eq "a uv upgrade succeeds" "$rc" "0"
+assert_not_contains "uv avoids tool list --outdated (absent in older uv)" "$calls" "--outdated"
 assert_contains "a standalone uv updates itself" "$records" "$(updated "uv 0.13.8 -> 0.13.9")"
 assert_contains "an outdated uv tool names old -> new" "$records" "$(updated "wandb v0.19.0 -> v0.19.1")"
 
 rm "$tmp/home/.config/uv/uv-receipt.json"
-: > "$STUB/uv-outdated"
 component uv
+assert_eq "current uv tools succeed" "$rc" "0"
 assert_not_contains "a uv another manager installed is left to it" "$calls" "self update"
-assert_not_contains "current uv tools are not upgraded" "$calls" "tool upgrade"
+assert_contains "installed uv tools still check via tool upgrade --all" "$calls" "uv tool upgrade --all"
 assert_eq "a current uv reads already current" "$records" ""
+
+: > "$STUB/uv-tools"
+component uv
+assert_eq "no uv tools succeeds" "$rc" "0"
+assert_not_contains "no uv tools skips tool upgrade --all" "$calls" "tool upgrade"
+assert_eq "no uv tools reads already current" "$records" ""
+
+printf 'wandb v0.19.1\n- wandb\n- wb\n' > "$STUB/uv-tools"
+touch "$STUB/uv-upgrade-fails"
+component uv
+assert_eq "a failed uv tool upgrade fails the component" "$rc" "1"
+assert_contains "a failed uv tool upgrade says so" "$records" \
+    "$(errored "uv tool upgrade --all failed")"
+rm "$STUB/uv-upgrade-fails"
 
 touch "$tmp/home/.config/uv/uv-receipt.json" "$STUB/uv-fails"
 component uv
@@ -816,6 +891,58 @@ latest bazel-contrib/buildtools v8.2.1
 component buildtools INSTALLER_BIN_DIR="$usrlocal"
 assert_contains "an older buildifier is replaced" "$records" "$(updated "buildifier 8.0.0 -> 8.2.1")"
 assert_contains "an older unused-deps is replaced" "$records" "$(updated "unused-deps 8.0.0 -> 8.2.1")"
+
+# --- zoxide: direct GitHub release tarball (avoids api.github.com limit) -----
+
+zoxide_stage="$tmp/zoxide-stage"
+mkdir -p "$zoxide_stage/man/man1"
+printf '#!/bin/bash\necho "zoxide 0.11.0"\n' > "$zoxide_stage/zoxide"
+chmod +x "$zoxide_stage/zoxide"
+echo "manpage" > "$zoxide_stage/man/man1/zoxide.1"
+tar -czf "$STUB/asset" -C "$zoxide_stage" zoxide man
+
+# shellcheck disable=SC2016 # The literal line the component looks for.
+printf 'eval "$(zoxide init bash)"\n' > "$tmp/home/.bashrc"
+printf '#!/bin/bash\necho "zoxide 0.10.0"\n' > "$tmp/home/.local/bin/zoxide"
+chmod +x "$tmp/home/.local/bin/zoxide"
+cp "$tmp/home/.local/bin/zoxide" "$STUB/old-zoxide"
+
+latest ajeetdsouza/zoxide v0.10.0
+component zoxide
+assert_eq "a current zoxide succeeds" "$rc" "0"
+assert_not_contains "a current zoxide downloads no archive" "$calls" "releases/download"
+assert_eq "a current zoxide reads already current" "$records" ""
+
+latest ajeetdsouza/zoxide v0.11.0
+touch "$STUB/download-fails"
+component zoxide
+assert_eq "a failed zoxide download fails" "$rc" "1"
+assert_eq "a failed zoxide download leaves the installed binary intact" \
+    "$(cmp -s "$tmp/home/.local/bin/zoxide" "$STUB/old-zoxide" && echo intact || echo damaged)" "intact"
+rm "$STUB/download-fails"
+
+component zoxide
+assert_eq "a zoxide upgrade succeeds" "$rc" "0"
+assert_contains "a newer zoxide downloads the release tarball directly" "$calls" \
+    "releases/download/v0.11.0/zoxide-0.11.0-"
+assert_not_contains "zoxide never hits the GitHub REST API" "$calls" "api.github.com"
+assert_contains "a zoxide upgrade names old -> new" "$records" "$(updated "zoxide 0.10.0 -> 0.11.0")"
+assert_eq "the new zoxide replaces the old" "$("$tmp/home/.local/bin/zoxide" --version)" "zoxide 0.11.0"
+assert_eq "zoxide installs its manpages" "$(< "$tmp/home/.local/share/man/man1/zoxide.1")" "manpage"
+
+mv "$tmp/home/.local/bin/zoxide" "$tmp/bin/zoxide"
+component zoxide
+assert_eq "another manager's zoxide does not fail the step" "$rc" "0"
+assert_not_contains "another manager's zoxide fetches nothing" "$calls" "curl"
+assert_contains "another manager's zoxide is reported as left to it" "$records" \
+    "$(printf 'skipped\tzoxide at %s/bin/zoxide' "$tmp")"
+rm "$tmp/bin/zoxide"
+
+component zoxide
+assert_eq "a fresh zoxide install succeeds" "$rc" "0"
+assert_contains "a fresh zoxide install names its version" "$records" \
+    "$(printf 'installed\tzoxide (0.11.0)')"
+rm -f "$tmp/home/.local/bin/zoxide" "$tmp/home/.bashrc"
 
 # --- cargo: rustup update on `rustup check`, crates through cargo install ---
 

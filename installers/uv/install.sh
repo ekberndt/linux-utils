@@ -7,26 +7,31 @@ set -uo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/common.sh"
 
 uv_tool_versions() {
-    uv tool list 2>/dev/null | awk '/^[^- ]/ { print $1, $2 }'
+    local list
+    list="$(uv tool list)" || return 1
+    awk '/^[^- ]/ && $2 ~ /^v?[0-9]/ { print $1, $2 }' <<<"$list"
 }
 
-# Every uv tool, wandb among them. The report compares versions rather than
-# trusting the outdated list: a tool installed with a version constraint is
-# listed but stays put.
+# Every uv tool, wandb and netron among them. `uv tool upgrade --all` resolves
+# against the index and skips tools already current, works on older uv releases
+# that lack `tool list --outdated`, and fails when the index is unreachable.
 upgrade_uv_tools() {
-    local outdated before
-    if ! outdated="$(uv tool list --outdated)"; then
-        print_error "Could not check uv tools for upgrades"
+    local before after
+    if ! before="$(uv_tool_versions)"; then
+        print_error "Could not list uv tools"
         return 1
     fi
-    [[ -n "$outdated" ]] || return 0
+    [[ -n "$before" ]] || return 0
 
-    before="$(uv_tool_versions)"
     if ! uv tool upgrade --all; then
         print_error "uv tool upgrade --all failed"
         return 1
     fi
-    report_version_changes "$before" "$(uv_tool_versions)"
+    if ! after="$(uv_tool_versions)"; then
+        print_error "Could not list uv tools after upgrading"
+        return 1
+    fi
+    report_version_changes "$before" "$after"
 }
 
 use_local_bin

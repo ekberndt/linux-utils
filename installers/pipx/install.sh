@@ -6,10 +6,23 @@ set -uo pipefail
 # shellcheck source=../lib/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/common.sh"
 
+# "name version" per app. `pipx list --json` works back to Ubuntu 22.04's
+# pipx 1.0, which lacks `--short`.
+pipx_apps() {
+    local listed
+    listed="$(pipx list --json)" || return 1
+    python3 -I -c '
+import json, sys
+for name, venv in sorted(json.load(sys.stdin).get("venvs", {}).items()):
+    version = ((venv.get("metadata") or {}).get("main_package") or {}).get("package_version")
+    if version:
+        print(name, version)
+' <<<"$listed"
+}
+
 is_installed pipx || exit 0
 
-# "name version" per app.
-if ! before="$(pipx list --short)"; then
+if ! before="$(pipx_apps)"; then
     print_error "Could not list pipx apps"
     exit 1
 fi
@@ -21,7 +34,10 @@ if ! pipx upgrade-all; then
     print_error "pipx upgrade-all failed"
     exit 1
 fi
-after="$(pipx list --short)"
+if ! after="$(pipx_apps)"; then
+    print_error "Could not list pipx apps after upgrading"
+    exit 1
+fi
 report_version_changes "$before" "$after"
 # pipx may run either pip or uv inside an app. Both support a dry-run install;
 # only pip supports `index versions`.

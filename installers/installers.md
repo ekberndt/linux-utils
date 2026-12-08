@@ -126,18 +126,19 @@ Notable component contracts:
   system scope. `homebrew` upgrades everything brew holds, not only its
   manifest.
 - `npm`, `pnpm`, `pip`, and `pipx` install nothing; each upgrades the global
-  (or `--user`) packages its manager already holds, as `npm update -g`,
-  `pnpm update -g`, `pip install --user --upgrade`, and `pipx upgrade-all` do,
-  and does nothing on a machine without that manager. `pip` skips itself while
-  a virtualenv is active.
+  (or top-level, non-editable PyPI `--user`) packages its manager already holds,
+  as `npm update -g`, `pnpm update -g`, `pip install --user --upgrade`, and
+  `pipx upgrade-all` do, and does nothing on a machine without that manager.
+  `pip` skips itself while a virtualenv is active and leaves editable and
+  PEP 440 local-version (`+...`) installs alone.
 - `uv` runs `uv self update` for a standalone install and upgrades every uv
-  tool, W&B among them. The agent CLIs (`claude`, `codex`, `grok`, `agy`,
-  `opencode`) run their own updaters; `codex update` reinstalls on every call,
-  so it runs only when GitHub has a newer release. Ollama and zoxide have no
-  updater, so their components re-run the vendor script under the same
-  condition, and `bazelisk` and `buildtools` replace their binaries the same
-  way. These vendor-script components own only the copy in the directory the
-  vendor's script installs to; a copy anywhere else (from Homebrew, npm, or
+  tool, W&B and Netron among them. The agent CLIs (`claude`, `codex`, `grok`,
+  `agy`, `opencode`) run their own updaters; `codex update` reinstalls on
+  every call, so it runs only when GitHub has a newer release. Ollama has no
+  updater, so its component re-runs the vendor script under the same
+  condition, and `bazelisk`, `buildtools`, and `zoxide` replace their binaries
+  from GitHub releases the same way. These components own only the copy in the
+  directory they install to; a copy anywhere else (from Homebrew, npm, or
   cargo) is left to the manager that installed it and reads as skipped.
 - `docker` reuses Docker when present and configures the NVIDIA runtime when
   NVIDIA GPU hardware is present, including before a newly installed driver is

@@ -37,6 +37,10 @@ for manager in "$tmp/bin/npm" "$tmp/bin/pnpm" "$tmp/bin/pipx" "$tmp/home/.local/
     cat > "$manager" <<'EOF'
 #!/bin/bash
 printf '%s %s\n' "$(basename "$0")" "$*" >> "$MANAGER_LOG"
+case "$(basename "$0") $*" in
+    "pnpm list -g --depth=0 --json") echo "[]" ;;
+    "pipx list --json") echo '{"pipx_spec_version": "0.1", "venvs": {}}' ;;
+esac
 EOF
     chmod +x "$manager"
 done
@@ -75,6 +79,7 @@ chmod +x "$tmp/bin/uname" "$tmp/bin/brew" "$tmp/bin/tmux" "$tmp/bin/aerospace" "
 # own tools (~/.cargo/bin, /usr/local/bin, Homebrew) stay off PATH.
 export PATH="$tmp/bin:/usr/bin:/bin"
 export HOME="$tmp/home"
+unset PNPM_HOME
 export BREW_LOG="$tmp/brew.log"
 export BREW_REPO="$tmp/brew-repo"
 export BREW_OUTDATED="$tmp/brew-outdated"
@@ -105,8 +110,8 @@ assert_contains "installs tapped formula" "$(< "$BREW_LOG")" "FelixKratz/formula
 assert_contains "installs cask" "$(< "$BREW_LOG")" "install --cask scroll-reverser"
 assert_contains "a stale Homebrew index is refreshed" "$(< "$BREW_LOG")" "update"
 assert_contains "a plain run checks global npm packages" "$(< "$MANAGER_LOG")" "npm outdated -g"
-assert_contains "a plain run checks global pnpm packages" "$(< "$MANAGER_LOG")" "pnpm outdated -g"
-assert_contains "a plain run checks pipx apps" "$(< "$MANAGER_LOG")" "pipx list --short"
+assert_contains "a plain run checks global pnpm packages" "$(< "$MANAGER_LOG")" "pnpm list -g --depth=0 --json"
+assert_contains "a plain run checks pipx apps" "$(< "$MANAGER_LOG")" "pipx list --json"
 assert_contains "a plain run upgrades an installed agent CLI" "$(< "$MANAGER_LOG")" "claude update"
 assert_eq "backs up existing config" "$(< "$backup")" "local config"
 assert_contains "reports backed-up AeroSpace" "$(config_log)" "backed up existing config: $backup"

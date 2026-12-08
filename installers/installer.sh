@@ -174,6 +174,10 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 export APT_LISTCHANGES_FRONTEND=none
 export NEEDRESTART_MODE=a
+# Homebrew's sudo check runs `sudo --reset-timestamp`, which drops the sudo
+# session opened below and forces a mid-run password prompt. Linuxbrew needs no
+# sudo once installed; initial bootstrap in homebrew/install.sh unsets it.
+export HOMEBREW_NO_SUDO=1
 [[ "$INSTALL_OPTIONALS" == true ]] && export INSTALLER_INSTALL_OPTIONALS=1
 [[ -n "$PROFILE_APT_PACKAGES_FILE" ]] && \
     export INSTALLER_APT_PACKAGES_FILE="$PROFILE_APT_PACKAGES_FILE"
