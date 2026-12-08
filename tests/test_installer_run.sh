@@ -75,12 +75,16 @@ assert_contains "component chatter is in the log" "$(< "${run_dir}gh.log")" \
 assert_contains "the summary counts the failure" "$output" "1 failed"
 assert_not_contains "the runner itself never refreshes apt" "$(< "$SUDO_LOG")" "apt-get"
 
-stub_component config 'echo synced'
+# shellcheck disable=SC2016 # Expanded when the stub component runs.
+stub_component config 'echo "HOMEBREW_NO_SUDO=${HOMEBREW_NO_SUDO:-}"'
 : > "$SUDO_LOG"
 rm -rf "$tmp/state"
 output="$(installer apt config)"
 assert_eq "a clean run succeeds" "$?" "0"
 assert_contains "a clean run completes" "$output" "Installation complete"
 assert_contains "the runner authenticates sudo once up front" "$(< "$SUDO_LOG")" "-v"
+run_dir="$(echo "$tmp"/state/linux-utils/install/*/)"
+assert_contains "Linux runs set HOMEBREW_NO_SUDO so brew does not reset sudo" \
+    "$(< "${run_dir}config.log")" "HOMEBREW_NO_SUDO=1"
 
 test_result

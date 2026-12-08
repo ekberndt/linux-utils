@@ -134,10 +134,11 @@ hook wiring); ask the user before filling one.
 
 - **Where:** `installers/lazyvim/install.sh` (`nvim-linux-<arch>.tar.gz`, root
   only), `installers/bazelisk/install.sh` (`bazelisk-linux-<arch>`),
-  `installers/buildtools/install.sh` (buildifier, buildozer, unused-deps).
+  `installers/buildtools/install.sh` (buildifier, buildozer, unused-deps),
+  `installers/zoxide/install.sh` (`zoxide-<version>-<target>.tar.gz`).
 - **Check:** each project's latest release still publishes those asset names
   (`gh api repos/<owner>/<repo>/releases/latest --jq '.assets[].name'`).
-- **Verify:** the container with `bazelisk buildtools lazyvim`.
+- **Verify:** the container with `bazelisk buildtools zoxide lazyvim`.
 
 ### Vendor install scripts
 

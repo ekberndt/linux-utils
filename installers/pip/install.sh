@@ -7,10 +7,22 @@ set -uo pipefail
 # shellcheck source=../lib/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/common.sh"
 
-# "name version -> latest" per user package, from a two-line header and then
-# "name version latest type" rows.
+# "name version -> latest" per top-level, non-editable PyPI user package.
+# --not-required leaves transitive dependencies under the constraints of the
+# packages that require them (including editable installs, so editables are
+# skipped here rather than with --exclude-editable, which would drop them from
+# the dependency graph first and expose their dependencies). PEP 440 local
+# versions (+cu121, local VCS builds) cannot come from PyPI, so upgrading them
+# from the default index would swap their build variant or source.
 pip_due() {
-    python3 -m pip list --user --outdated --format=columns | awk 'NR > 2 { print $1, $2, "->", $3 }'
+    local outdated
+    outdated="$(python3 -m pip list --user --not-required --outdated --format=json)" || return 1
+    python3 -I -c '
+import json, sys
+for pkg in json.load(sys.stdin):
+    if "editable_project_location" not in pkg and "+" not in pkg["version"]:
+        print(pkg["name"], pkg["version"], "->", pkg["latest_version"])
+' <<<"$outdated"
 }
 
 # python3 is the virtualenv's while one is active, and it has no user site.
