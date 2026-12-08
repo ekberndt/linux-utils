@@ -279,6 +279,7 @@ has nowhere to run commands; the next cleanup in the repo retires the worktree
 after the terminal has closed.
 
 ```bash
+# Run from the landed PR's worktree (cd there first if launched in the primary checkout).
 CLOSE=true   # false when the session still has something open
 TOP=$(git rev-parse --show-toplevel)
 SKILLS="${AGENTS_CONFIG_DIR:-$HOME/.agents}/skills"
@@ -294,8 +295,10 @@ fi
 - Run it as one command, and as the session's last: once the worktree is
   gone, no later command can start in it.
 - Pass `--self` only when the PR's head branch is checked out where you are
-  standing. Landing a PR from another checkout must not retire this one, and
-  then the terminal stays open.
+  standing (for a linked worktree created after launch, `cd` into it first so
+  `TOP` names that worktree rather than the primary checkout). Landing a PR
+  from another checkout must not retire this one, and then the terminal stays
+  open.
 - The terminal closing is the success report. If the worktree stayed — cleanup
   found something it would lose, or this is the primary checkout — the
   terminal stays open: report the reason cleanup gave and stop. Never delete a

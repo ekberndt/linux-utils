@@ -238,9 +238,11 @@ hook wiring); ask the user before filling one.
   `skills/cleanup/scripts/cleanup_worktrees.sh`,
   `skills/worktree/scripts/start_feature_worktree.sh`, and the stub `rex` in
   `tests/test_close_terminal.sh` and `tests/test_cleanup_worktrees.sh` rely on
-  `$REX_BLOCK`, `$REX_BIN_DIR`, `rex --autostart=false ls --json`,
+  `$REX_BLOCK`, `$REX_BIN_DIR`,
+  `~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex`
+  (macOS fallback), `rex --autostart=false ls --json`,
   `block ls -s <session> --json`, `block call -s <session_or_block> -b <block> process`
-  (`last_exit`, `child.pid`, `child.cwd`, `foreground.cwd`),
+  (`last_exit`, `child.pid`, `child.cwd`, `ancestors[].pid`, `ancestors[].cwd`, `foreground.cwd`),
   `block close -s <block> <block>`, and
   `api call -s <block> session.new_block` (`flavor: "com.superlogical.terminal.shell"`,
   `options.shell: "none"`, `options.command`, `options.exit.on_completion`,
