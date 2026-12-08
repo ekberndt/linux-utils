@@ -8,6 +8,7 @@ htop
 neovim
 scroll-reverser --cask
 thaw --cask
+rex-app --cask
 tmux
 tmuxp
 FelixKratz/formulae/borders # JankyBorders focused-window borders for AeroSpace

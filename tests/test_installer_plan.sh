@@ -41,6 +41,7 @@ assert_contains "workstation installs tmux" "$workstation" "tmux session persist
 assert_contains "workstation installs Netron" "$workstation" "Netron model viewer"
 assert_contains "workstation installs W&B" "$workstation" "Weights & Biases"
 assert_contains "workstation installs OpenCode" "$workstation" "OpenCode"
+assert_contains "workstation installs Rex" "$workstation" "Rex"
 for label in "Flatpak apps" "Snap packages" "npm global packages" "pnpm global packages" \
     "pip user packages" "pipx apps"; do
     assert_contains "workstation upgrades $label" "$workstation" "$label"
@@ -56,6 +57,7 @@ assert_contains "desktop apps join the workstation on request" \
 assert_contains "datacenter installs Docker" "$datacenter" "Docker Engine"
 assert_contains "datacenter installs W&B" "$datacenter" "Weights & Biases"
 assert_contains "datacenter installs Antigravity CLI" "$datacenter" "Antigravity CLI"
+assert_contains "datacenter installs Rex" "$datacenter" "Rex"
 assert_contains "datacenter installs tracked config" "$datacenter" "Tracked config"
 assert_not_contains "datacenter leaves Homebrew out" "$datacenter" "Homebrew packages"
 assert_not_contains "datacenter leaves the image NVIDIA driver alone" \
