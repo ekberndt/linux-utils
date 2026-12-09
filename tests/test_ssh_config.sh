@@ -122,7 +122,7 @@ assert_not_contains "dry run does not mask gpg-agent-ssh.socket" "$(< "$tmp/call
 assert_not_contains "dry run does not enable ssh-agent.service" "$(< "$tmp/calls")" "enable --now"
 
 # First real run configures everything and reports updates.
-first_out="$(run_ssh)"
+run_ssh >/dev/null
 assert_eq "first run succeeds" "$?" "0"
 assert_contains "merges AddKeysToAgent into ~/.ssh/config" \
     "$(< "$tmp/home/.ssh/config")" "AddKeysToAgent yes"
