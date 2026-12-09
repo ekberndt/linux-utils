@@ -9,7 +9,9 @@ trap 'rm -rf -- "$tmp"' EXIT
 
 run="$tmp/run" # XDG_RUNTIME_DIR
 link="$run/ssh-agent.sock"
-mkdir -p "$run/gcr" "$run/gnupg" "$tmp/home" "$tmp/bin"
+local_agent="$run/openssh-agent.sock"
+rex_dir="$run/rex/agent/test"
+mkdir -p "$run/gcr" "$run/gnupg" "$rex_dir" "$tmp/home" "$tmp/bin"
 
 # A bound Unix socket's file outlives its process, which is all `-S` checks.
 make_socket() {
@@ -46,6 +48,15 @@ assert_eq "later shells reuse the started agent" "$(new_shell)" "$first"
 assert_eq "only one agent is started" \
     "$(find "$tmp" -maxdepth 1 -name 'spawned.*' | wc -l)" "1"
 
+# Rex terminal pointing through a session symlink to gpg-agent must neither be
+# kept nor overwrite the shared link with an ephemeral terminal path.
+ln -sfn "$run/gnupg/S.gpg-agent.ssh" "$rex_dir/s-1"
+ln -sfn "$rex_dir/s-1" "$rex_dir/t-gpg"
+assert_eq "Rex terminal backed by gpg-agent falls back to the shared link" \
+    "$(new_shell SSH_AUTH_SOCK="$rex_dir/t-gpg")" "$first"
+assert_eq "shared link was not repointed to ephemeral Rex terminal symlink" \
+    "$(readlink "$link")" "${first#"$link -> "}"
+
 make_socket "$tmp/forwarded"
 assert_eq "live forwarded agent takes over the link" \
     "$(new_shell SSH_AUTH_SOCK="$tmp/forwarded")" "$link -> $tmp/forwarded"
@@ -54,8 +65,45 @@ assert_eq "pane inheriting the link keeps the forwarded agent" \
 assert_eq "tmux pane inheriting gpg-agent keeps the forwarded agent" \
     "$(new_shell SSH_AUTH_SOCK="$run/gnupg/S.gpg-agent.ssh")" "$link -> $tmp/forwarded"
 
-rm "$tmp/forwarded"
+# Persistent user openssh-agent does not clobber a live forwarded agent, and
+# serves as fallback before spawning a standalone ssh-agent.
+make_socket "$local_agent"
+assert_eq "tmux pane inheriting openssh-agent keeps the forwarded agent" \
+    "$(new_shell SSH_AUTH_SOCK="$local_agent")" "$link -> $tmp/forwarded"
+
+# Rex terminal backed by a real agent (persistent openssh-agent or rex forward
+# ssh-agent) keeps its own per-terminal socket and leaves the shared link alone.
+ln -sfn "$local_agent" "$rex_dir/s-2"
+ln -sfn "$rex_dir/s-2" "$rex_dir/t-local"
+assert_eq "Rex terminal backed by openssh-agent keeps its own socket" \
+    "$(new_shell SSH_AUTH_SOCK="$rex_dir/t-local")" "$rex_dir/t-local -> $rex_dir/s-2"
+assert_eq "Rex terminal leaves the shared link intact" \
+    "$(readlink "$link")" "$tmp/forwarded"
+
+make_socket "$rex_dir/f-mac"
+ln -sfn "$rex_dir/f-mac" "$rex_dir/s-2"
+assert_eq "Rex terminal backed by rex forward ssh-agent keeps its own socket" \
+    "$(new_shell SSH_AUTH_SOCK="$rex_dir/t-local")" "$rex_dir/t-local -> $rex_dir/s-2"
+
+# A previously poisoned shared link pointing to an ephemeral Rex socket heals.
+ln -sfn "$rex_dir/t-local" "$link"
+assert_eq "poisoned link pointing at Rex terminal heals to openssh-agent" \
+    "$(new_shell)" "$link -> $local_agent"
+
+# Closing a forwarded agent falls back to the persistent user openssh-agent
+# without spawning another ssh-agent process.
+make_socket "$tmp/forwarded2"
+assert_eq "second forwarded agent takes over the link" \
+    "$(new_shell SSH_AUTH_SOCK="$tmp/forwarded2")" "$link -> $tmp/forwarded2"
+rm "$tmp/forwarded2"
+assert_eq "closed forwarding falls back to persistent openssh-agent" \
+    "$(new_shell SSH_AUTH_SOCK="$link")" "$link -> $local_agent"
+assert_eq "persistent openssh-agent avoids spawning a second ssh-agent" \
+    "$(find "$tmp" -maxdepth 1 -name 'spawned.*' | wc -l)" "1"
+
+rm "$local_agent" "$tmp/forwarded"
 restarted="$(new_shell SSH_AUTH_SOCK="$link")"
-assert_contains "closed forwarding starts a fresh ssh-agent behind the link" "$restarted" "$link -> $tmp/spawned."
+assert_contains "without persistent agent, closed forwarding starts a fresh ssh-agent" \
+    "$restarted" "$link -> $tmp/spawned."
 
 test_result

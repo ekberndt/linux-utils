@@ -237,7 +237,8 @@ hook wiring); ask the user before filling one.
 
 - **Where:** `skills/land/scripts/close_terminal.sh`,
   `skills/cleanup/scripts/cleanup_worktrees.sh`,
-  `skills/worktree/scripts/start_feature_worktree.sh`, and the stub `rex` in
+  `skills/worktree/scripts/start_feature_worktree.sh`, `.bash_aliases`
+  (`*/rex/agent/*` per-terminal SSH agent socket path), and the stub `rex` in
   `tests/test_close_terminal.sh` and `tests/test_cleanup_worktrees.sh` rely on
   `$REX_BLOCK`, `$REX_BIN_DIR`,
   `~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex`
@@ -254,7 +255,8 @@ hook wiring); ask the user before filling one.
 - **Update:** the scripts, skills and stubs together.
 - **Verify:** `bash tests/test_close_terminal.sh`,
   `bash tests/test_cleanup_worktrees.sh`,
-  `bash tests/test_start_feature_worktree.sh`; close a scratch Rex block via
+  `bash tests/test_start_feature_worktree.sh`,
+  `bash tests/test_ssh_agent.sh`; close a scratch Rex block via
   `close_terminal.sh`.
 
 ### macOS app config (on the Mac)
@@ -290,8 +292,11 @@ verified by its test under `tests/` or on a machine of that release:
   configure GNOME Terminal. If the release ships another default terminal
   (Ptyxis), ask whether to retarget them.
 - `installers/config/power.sh`: power-profiles-daemon, else cpufrequtils.
-- `installers/config/ssh.sh`: `sshd_config.d` and socket-activated
-  `ssh.service`; verify with `sudo sshd -t` and a key login.
+- `installers/config/ssh.sh`: `sshd_config.d`, socket-activated `ssh.service`,
+  and masking `gpg-agent-ssh.socket` in favor of
+  `installers/config/ssh-agent.service` and `installers/config/ssh-agent.conf`;
+  verify with `bash tests/test_ssh_config.sh`, `sudo sshd -t`, a key login,
+  and `systemctl --user status ssh-agent.service`.
 - `installers/nvidia-driver/install.sh` parses `ubuntu-drivers devices` for
   the one recommended driver.
 - `alias shumble` in `.bash_aliases` sources ROS 2 Humble, 22.04's ROS.

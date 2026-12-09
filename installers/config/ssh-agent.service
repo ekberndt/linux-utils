@@ -1,0 +1,15 @@
+[Unit]
+Description=OpenSSH key agent
+Before=rex.service tmux.service
+
+[Service]
+Type=simple
+ExecStartPre=/bin/rm -f %t/openssh-agent.sock
+ExecStart=/usr/bin/ssh-agent -D -a %t/openssh-agent.sock
+ExecStartPost=/usr/bin/systemctl --user set-environment SSH_AUTH_SOCK=%t/openssh-agent.sock
+ExecStopPost=/bin/rm -f %t/openssh-agent.sock
+SuccessExitStatus=2
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
