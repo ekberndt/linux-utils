@@ -85,6 +85,7 @@ Asking an agent for a "new session" runs the [`session`](skills/session/SKILL.md
 ## Utilities & Development
 
 - **Chassis & GPU RGB (Linux):** `just rgb status|off|on [RRGGBB]|install|doctor` ([`scripts/rgb`](scripts/rgb)).
+- **Set up an Ubuntu workstation from USB storage:** Copy [`scripts/setup-workstation`](scripts/setup-workstation) and optionally a public key onto the drive. On the target, open a terminal in the drive folder and run `bash ./setup-workstation`. [Setup instructions](ducky/README.md#manual-setup-from-usb-storage).
 - **USB Rubber Ducky Ubuntu Bootstrap:** `just ducky-flash` ([`ducky/README.md`](ducky/README.md)).
 - **Tests & Linting:** `just test` (`bash tests/run.sh`) and `just lint` (`pre-commit run --all-files`).
 - **Maintenance:** [`MAINTENANCE.md`](MAINTENANCE.md) lists what drifts and how to bring it back; the [`maintenance`](skills/maintenance/SKILL.md) skill runs a pass.
