@@ -14,22 +14,42 @@ alias si='source install/setup.bash'
 # Shells use one stable agent path. A tmux session outlives the SSH or mosh login
 # that set SSH_AUTH_SOCK, and mosh never forwards an agent, so an inherited path
 # is often already gone. Desktop sockets (gpg-agent, gcr, gnome-keyring) are
-# skipped: systemd --user exports S.gpg-agent.ssh into tmux.service, and both
-# gpg-agent and gcr-ssh-agent route passphrase prompts to a local GUI display
-# that fails over mosh/SSH with "agent refused operation". Each new shell
-# repoints the link for every pane: a live forwarded agent first, then whatever
-# the link still reaches, else a new ssh-agent that later shells reuse.
+# skipped even behind symlinks: both gpg-agent and gcr-ssh-agent route passphrase
+# prompts to a local GUI display that fails over mosh/SSH with "agent refused
+# operation". Rex terminals manage their own per-terminal socket so `rex forward
+# ssh-agent` can hot-swap live; keep that socket when it reaches a real agent,
+# and never point the shared link at an ephemeral Rex path. Otherwise repoint
+# the link for every pane: a live forwarded agent first, then whatever the link
+# still reaches, then the persistent user openssh-agent, else a new ssh-agent
+# that later shells reuse.
 _ssh_agent_link() {
-  local link="${XDG_RUNTIME_DIR:-$HOME/.ssh}/ssh-agent.sock" sock=""
+  local link="${XDG_RUNTIME_DIR:-$HOME/.ssh}/ssh-agent.sock"
+  local local_agent="${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/openssh-agent.sock}"
+  local inherited="${SSH_AUTH_SOCK:-}" resolved="" sock=""
 
-  case "${SSH_AUTH_SOCK:-}" in
-    */gnupg/*|*/gcr/*|*/keyring/*) ;;
-    *) sock="${SSH_AUTH_SOCK:-}" ;;
-  esac
+  if [[ -n "$inherited" && -S "$inherited" ]]; then
+    resolved="$(readlink -f "$inherited" 2>/dev/null || true)"
+    case "$inherited:$resolved" in
+      */gnupg/*|*/gcr/*|*/keyring/*) ;;
+      *)
+        [[ "$inherited" == */rex/agent/* ]] && return 0
+        [[ "$inherited" != "$local_agent" && "$inherited" != "$link" ]] && sock="$inherited"
+        ;;
+    esac
+  fi
 
-  for sock in "$sock" "$link"; do
-    [[ -S "$sock" ]] && break
-  done
+  if [[ ! -S "$sock" && -S "$link" ]]; then
+    resolved="$(readlink -f "$link" 2>/dev/null || true)"
+    case "$(readlink "$link" 2>/dev/null || true):$resolved" in
+      */gnupg/*|*/gcr/*|*/keyring/*|*/rex/agent/*) ;;
+      *) sock="$link" ;;
+    esac
+  fi
+
+  if [[ ! -S "$sock" && -n "$local_agent" && -S "$local_agent" ]]; then
+    sock="$local_agent"
+  fi
+
   if [[ ! -S "$sock" ]]; then
     eval "$(ssh-agent -s)" >/dev/null
     sock="$SSH_AUTH_SOCK"
