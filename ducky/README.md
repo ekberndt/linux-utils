@@ -10,6 +10,15 @@ fast-forward `main`, then the `workstation` installer profile.
 Username, full name, password, and SSH public key are collected at flash time
 and exist only in memory and on that stick. They are not stored in this repo.
 
+## Manual setup from USB storage
+
+1. Copy [`scripts/setup-workstation`](../scripts/setup-workstation) and, optionally, one OpenSSH `.pub` file onto an ordinary USB storage drive.
+2. On the freshly installed Ubuntu workstation, sign in as a user with sudo access. Connect to the network, open a terminal in the drive folder and run `bash ./setup-workstation`.
+3. Enter the target username and the absolute path to the public key, or press Enter to skip the key. Review the displayed fingerprint and confirm the account on this machine.
+4. Authenticate at the sudo prompt if asked. For a new account, enter its password twice at the hidden `passwd` prompt. A rerun preserves an existing account's password. If password setup was interrupted, use `sudo passwd USERNAME` before rerunning.
+
+The account joins the sudo group. Setup preserves existing authorized keys, clones this repository into the user's `~/src/linux-utils`, and runs `scripts/resync workstation` as that user. The installer can prompt for the new user's sudo password. The USB drive holds the script and any public key you copied to it.
+
 ## Host vs target
 
 | Role | OS | What happens |
