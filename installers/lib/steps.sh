@@ -89,9 +89,8 @@ start_steps() {
 }
 
 # run_step <name> <label> <command>...
-# Runs one step in a subshell with stdin closed, so a prompt written into the
-# log fails fast rather than hanging out of sight. sudo asks on /dev/tty, which
-# stays the terminal.
+# Runs one step in a subshell with stdin closed and non-interactive sudo, so
+# prompts fail fast instead of hanging behind the log and spinner.
 run_step() {
     local name="$1" label="$2"
     shift 2
@@ -115,6 +114,7 @@ run_step() {
     started="$(now_ms)"
     (
         export INSTALLER_STATUS_FILE="$status_file"
+        export INSTALLER_SUDO_NONINTERACTIVE=1
         "$@"
     ) > "$log" 2>&1 < /dev/null || rc=$?
     elapsed="$(format_duration $(( $(now_ms) - started )))"

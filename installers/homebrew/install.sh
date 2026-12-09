@@ -33,7 +33,7 @@ configure_shellenv() {
         "eval \"\$($brew_path shellenv)\""
 
     # Make brew available to this process (package install + PATH for children).
-    eval "$("$brew_path" shellenv)"
+    eval "$(run_brew "$brew_path" shellenv)"
 }
 
 # Sets BREW_PATH to a runnable brew binary, installing Homebrew if needed.
@@ -42,7 +42,7 @@ ensure_homebrew() {
 
     if brew_path="$(find_brew)"; then
         configure_shellenv "$brew_path"
-        print_success "Already installed: homebrew$(version_suffix "$brew_path")"
+        print_success "Already installed: homebrew$(version_suffix run_brew "$brew_path")"
         BREW_PATH="$brew_path"
         return 0
     fi
@@ -50,7 +50,7 @@ ensure_homebrew() {
     install_dependencies
 
     echo "Installing Homebrew..."
-    if ! env -u HOMEBREW_NO_SUDO NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL "$BREW_INSTALL_URL")"; then
+    if ! NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL "$BREW_INSTALL_URL")"; then
         print_error "Failed to install Homebrew"
         exit 1
     fi
@@ -61,7 +61,7 @@ ensure_homebrew() {
     fi
 
     configure_shellenv "$brew_path"
-    print_installed "homebrew$(version_suffix "$brew_path")"
+    print_installed "homebrew$(version_suffix run_brew "$brew_path")"
     BREW_PATH="$brew_path"
 }
 

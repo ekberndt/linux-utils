@@ -39,7 +39,8 @@ EOF
 # sudo authenticates with flags and otherwise runs the command, as the real
 # one does once the installer's session is open.
 stub sudo <<'EOF'
-case "$1" in -*) exit 0 ;; esac
+while [[ "${1:-}" == -* ]]; do shift; done
+(( $# )) || exit 0
 exec "$@"
 EOF
 

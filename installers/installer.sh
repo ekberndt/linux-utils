@@ -148,12 +148,14 @@ fi
 
 SELECTED_COMPONENTS=()
 SELECTED_LABELS=()
+SELECTED_SUDO=()
 needs_sudo=false
 for entry in "${COMPONENTS[@]}"; do
     IFS='|' read -r name label uses_sudo _ <<< "$entry"
     if contains_item "$name" "${REQUESTED_COMPONENTS[@]}"; then
         SELECTED_COMPONENTS+=("$name")
         SELECTED_LABELS+=("$label")
+        SELECTED_SUDO+=("$uses_sudo")
         [[ "$uses_sudo" == yes ]] && needs_sudo=true
     fi
 done
@@ -174,10 +176,6 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 export APT_LISTCHANGES_FRONTEND=none
 export NEEDRESTART_MODE=a
-# Homebrew's sudo check runs `sudo --reset-timestamp`, which drops the sudo
-# session opened below and forces a mid-run password prompt. Linuxbrew needs no
-# sudo once installed; initial bootstrap in homebrew/install.sh unsets it.
-export HOMEBREW_NO_SUDO=1
 [[ "$INSTALL_OPTIONALS" == true ]] && export INSTALLER_INSTALL_OPTIONALS=1
 [[ -n "$PROFILE_APT_PACKAGES_FILE" ]] && \
     export INSTALLER_APT_PACKAGES_FILE="$PROFILE_APT_PACKAGES_FILE"
@@ -190,6 +188,14 @@ if [[ "$needs_sudo" == true ]]; then
 fi
 
 for index in "${!SELECTED_COMPONENTS[@]}"; do
+    # Re-authenticate visibly between steps if anything cleared the sudo cache
+    # (for instance, Homebrew's first-time bootstrap, suspend, or global
+    # timestamp_type), because run_step forbids interactive prompts behind the
+    # progress spinner.
+    if [[ "${SELECTED_SUDO[$index]}" == yes && "${EUID:-$(id -u)}" -ne 0 ]] &&
+        ! sudo -n -v 2>/dev/null; then
+        sudo -v || exit 1
+    fi
     run_step "${SELECTED_COMPONENTS[$index]}" "${SELECTED_LABELS[$index]}" \
         bash "$SCRIPT_DIR/${SELECTED_COMPONENTS[$index]}/install.sh"
 done

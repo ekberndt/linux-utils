@@ -10,7 +10,7 @@ NVIM_STATE="$HOME/.local/state/nvim"
 NVIM_CACHE="$HOME/.cache/nvim"
 LAZYVIM_STARTER_URL="https://github.com/LazyVim/starter"
 BACKUP_SUFFIX="$(date +%Y%m%d-%H%M%S).bak"
-NERD_FONT_CASK="font-jetbrains-mono-nerd-font"
+NERD_FONT_URL="https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz"
 NERD_FONT_FAMILY="JetBrainsMono Nerd Font Mono"
 TERMINAL_FONT_SIZE=13
 LAZYVIM_FORMULAE=(
@@ -28,7 +28,7 @@ install_deps() {
         git
     )
     if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
-        packages+=(fontconfig xclip)
+        packages+=(fontconfig xclip xz-utils)
     fi
 
     local -a missing
@@ -61,10 +61,9 @@ install_homebrew_runtime() {
         return 1
     fi
 
-    # `brew list --formula <name>` falls out of Homebrew's bash fast-path into
-    # brew.sh, which runs `sudo --reset-timestamp` and drops the installer's
-    # cached credential.
-    installed=$'\n'"$("$brew_path" list --formula 2>/dev/null)"$'\n'
+    # List once up front: `brew list --formula <name>` leaves brew's bash fast
+    # path for Ruby on every package.
+    installed=$'\n'"$(run_brew "$brew_path" list --formula 2>/dev/null)"$'\n'
 
     for formula in "${LAZYVIM_FORMULAE[@]}"; do
         if [[ "$installed" == *$'\n'"$formula"$'\n'* ]]; then
@@ -73,14 +72,14 @@ install_homebrew_runtime() {
         fi
 
         echo "Installing $formula via Homebrew..."
-        if ! "$brew_path" install "$formula"; then
+        if ! run_brew "$brew_path" install "$formula"; then
             print_error "Failed to install $formula"
             return 1
         fi
         print_installed "$formula"
     done
 
-    eval "$("$brew_path" shellenv)"
+    eval "$(run_brew "$brew_path" shellenv)"
     hash -r
 
     if ! nvim --version | head -n1; then
@@ -144,23 +143,28 @@ install_lazyvim_runtime() {
 }
 
 install_nerd_font() {
-    local brew_path installed_casks
+    local font_dir="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/JetBrainsMonoNerdFont"
+    local archive
 
     if font_family_installed "$NERD_FONT_FAMILY"; then
         print_success "$NERD_FONT_FAMILY already available"
         return 0
     fi
 
-    brew_path="$(find_brew)"
-    installed_casks=$'\n'"$("$brew_path" list --cask 2>/dev/null)"$'\n'
-    if [[ "$installed_casks" != *$'\n'"$NERD_FONT_CASK"$'\n'* ]]; then
-        echo "Installing $NERD_FONT_FAMILY via Homebrew..."
-        if ! "$brew_path" install --cask "$NERD_FONT_CASK"; then
-            print_error "Failed to install $NERD_FONT_CASK"
-            return 1
-        fi
-        print_installed "$NERD_FONT_CASK"
+    # Homebrew's font cask moves .ttf files into the installing user's home
+    # while recording the cask globally in Caskroom, so other users on a shared
+    # workstation never get the files. Install per user into XDG fonts instead.
+    echo "Installing $NERD_FONT_FAMILY..."
+    archive="$(mktemp)"
+    if ! curl -fsSL "$NERD_FONT_URL" -o "$archive" ||
+        ! mkdir -p "$font_dir" ||
+        ! tar -xJf "$archive" -C "$font_dir"; then
+        rm -f -- "$archive"
+        print_error "Failed to install $NERD_FONT_FAMILY"
+        return 1
     fi
+    rm -f -- "$archive"
+    print_installed "$NERD_FONT_FAMILY"
 
     # fontconfig only sees a newly added font directory after a rebuild.
     if ! fc-cache -f; then
@@ -169,7 +173,7 @@ install_nerd_font() {
     fi
 
     if ! font_family_installed "$NERD_FONT_FAMILY"; then
-        print_error "Installed $NERD_FONT_CASK, but fontconfig cannot find $NERD_FONT_FAMILY"
+        print_error "Installed $NERD_FONT_FAMILY, but fontconfig cannot find it"
         return 1
     fi
 }

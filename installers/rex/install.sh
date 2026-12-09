@@ -23,7 +23,7 @@ install_macos() {
         return 1
     fi
 
-    installed_casks=$'\n'"$("$brew_path" list --cask -1 2>/dev/null)"$'\n'
+    installed_casks=$'\n'"$(run_brew "$brew_path" list --cask -1 2>/dev/null)"$'\n'
     if [[ "$installed_casks" == *$'\n'rex-app$'\n'* ]]; then
         print_success "Already installed: rex-app"
         return 0
@@ -35,7 +35,7 @@ install_macos() {
     fi
 
     echo "Installing Rex via Homebrew..."
-    if ! "$brew_path" install --cask rex-app; then
+    if ! run_brew "$brew_path" install --cask rex-app; then
         print_error "Failed to install rex-app"
         return 1
     fi

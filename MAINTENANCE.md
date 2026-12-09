@@ -57,8 +57,9 @@ The code is the truth; fix the doc.
   `scripts/agent-tmux`. Verify: `bash tests/test_agent_tmux.sh`.
 - Install channels and upgrades: each component upgrades what it installed
   (the contract in `installers/installers.md`). A channel with no upgrade step
-  is the finding; today that is Neovim under `/opt`, the root path of
-  `installers/lazyvim/install.sh`, installed once and never upgraded. The
+  is the finding; today those are Neovim under `/opt` (the root path) and the
+  JetBrainsMono Nerd Font archive in `installers/lazyvim/install.sh`, installed
+  once and never upgraded. The
   Herdr app (`installers/herdr/install.sh`) and macOS Rex.app
   (`installers/rex/install.sh`, `macos/brew.txt`) update themselves by design.
 
@@ -134,7 +135,8 @@ hook wiring); ask the user before filling one.
 ### Latest-release downloads
 
 - **Where:** `installers/lazyvim/install.sh` (`nvim-linux-<arch>.tar.gz`, root
-  only), `installers/bazelisk/install.sh` (`bazelisk-linux-<arch>`),
+  only; `JetBrainsMono.tar.xz` from `ryanoasis/nerd-fonts`, non-root Linux),
+  `installers/bazelisk/install.sh` (`bazelisk-linux-<arch>`),
   `installers/buildtools/install.sh` (buildifier, buildozer, unused-deps),
   `installers/zoxide/install.sh` (`zoxide-<version>-<target>.tar.gz`).
 - **Check:** each project's latest release still publishes those asset names
@@ -198,7 +200,7 @@ hook wiring); ask the user before filling one.
 ### LazyVim
 
 - **Where:** `installers/lazyvim/install.sh` (the LazyVim starter, detected by
-  `lua/config/lazy.lua`; cask `font-jetbrains-mono-nerd-font`; headless
+  `lua/config/lazy.lua`; `JetBrainsMono.tar.xz` from `ryanoasis/nerd-fonts`; headless
   `+Lazy! sync` with `lazy.core.config`, `lazy.manage.task`,
   `lazy.manage.checker`, and the `LazySync` event),
   `installers/lazyvim/plugins/vim-tmux-navigator.lua` (the plugin's commands),
@@ -206,8 +208,8 @@ hook wiring); ask the user before filling one.
   `@string.special.url`, `@markup.link.url`),
   `installers/lazyvim/plugins/markdown.lua`
   (`MeanderingProgrammer/render-markdown.nvim` and its dependencies).
-- **Check:** the starter still has that file, the cask still exists,
-  lazy.nvim still exposes those modules and `LazySync`,
+- **Check:** the starter still has that file, the Nerd Font archive still ships
+  `JetBrainsMono Nerd Font Mono`, lazy.nvim still exposes those modules and `LazySync`,
   nvim-treesitter still defines those captures; `:LazyHealth` is clean on a
   workstation.
 - **Verify:** `bash tests/test_lazyvim_font.sh`, `bash tests/test_nvim_config.sh`.

@@ -47,8 +47,9 @@ stdout is not a terminal, only the final lines are written. Warnings a component
 raises appear under its line. Full output goes to a per-step log under
 `~/.local/state/linux-utils/install/<run>/` (the run's directory is printed up
 front; the newest 20 runs are kept), and a failed step prints the tail of its
-log and the log's path. Components run with stdin closed, so a prompt that
-would hang behind the log fails instead; sudo still prompts on the terminal.
+log and the log's path. Components run with stdin closed and `run_as_root` runs `sudo -n`, so prompts
+fail fast instead of hanging behind the log and spinner; `installer.sh`
+re-authenticates `sudo` visibly between steps if the session ever drops.
 
 ## Profiles
 
@@ -229,7 +230,7 @@ needs. The helpers worth reaching for:
 | `report_version_changes` | Report what moved between two `name version` listings |
 | `install_batch` | A package set, retried one at a time if the transaction fails |
 | `missing_apt_packages` / `apt_install` | APT packages not yet installed; install them |
-| `find_brew` | Homebrew off a non-login PATH |
+| `find_brew` / `run_brew` | Homebrew off a non-login PATH, detached from `/dev/tty` on Linux so it cannot reset `sudo` |
 | `configure_shell_rcs` | A line added to `.profile`/`.bashrc`/`.zprofile` |
 
 ## Config sync

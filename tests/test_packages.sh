@@ -107,8 +107,31 @@ else
     sudo() { printf 'elevated:%s' "$*"; }
     assert_eq "a normal user goes through sudo" "$(run_as_root printf direct)" \
         "elevated:printf direct"
+    assert_eq "non-interactive steps pass -n to sudo" \
+        "$(INSTALLER_SUDO_NONINTERACTIVE=1 run_as_root printf direct)" \
+        "elevated:-n printf direct"
 fi
 unset -f sudo
+
+# On Linux, run_brew detaches /dev/tty so Homebrew's `sudo --reset-timestamp`
+# cannot touch the caller's terminal ticket, while preserving stdout and status.
+if [[ "$(uname -s)" == Linux ]] && command -v setsid >/dev/null 2>&1; then
+    tty_probe="$tmp/tty-probe.sh"
+    cat > "$tty_probe" <<'EOF'
+#!/bin/bash
+if exec 3</dev/tty 2>/dev/null; then
+    echo "has-tty"
+else
+    echo "no-tty"
+fi
+exit "${1:-0}"
+EOF
+    chmod +x "$tty_probe"
+    probe_out="$(run_brew "$tty_probe" 7)"
+    probe_rc=$?
+    assert_eq "run_brew detaches /dev/tty on Linux" "$probe_out" "no-tty"
+    assert_eq "run_brew preserves the command exit status" "$probe_rc" "7"
+fi
 
 if command -v unshare >/dev/null 2>&1 && unshare -Ur true 2>/dev/null; then
     # shellcheck disable=SC2016 # COMMON_LIB is expanded by the nested shell.

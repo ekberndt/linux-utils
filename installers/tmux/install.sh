@@ -33,12 +33,12 @@ install_tmux() {
         return 1
     fi
 
-    mapfile -t installed < <("$brew_path" list --formula 2>/dev/null)
-    eval "$("$brew_path" shellenv)"
+    mapfile -t installed < <(run_brew "$brew_path" list --formula 2>/dev/null)
+    eval "$(run_brew "$brew_path" shellenv)"
     hash -r
     if contains_item tmux "${installed[@]}"; then
         print_success "tmux already installed via Homebrew ($(tmux -V))"
-    elif "$brew_path" install tmux; then
+    elif run_brew "$brew_path" install tmux; then
         hash -r
         print_installed "tmux ($(tmux -V))"
     else
