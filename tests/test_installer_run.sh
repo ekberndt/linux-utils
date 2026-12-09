@@ -24,6 +24,10 @@ EOF
 cat > "$tmp/bin/sudo" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >> "$SUDO_LOG"
+if [[ "$*" == "-n -v" && -f "${SUDO_EXPIRED:-}" ]]; then
+    rm -f -- "$SUDO_EXPIRED"
+    exit 1
+fi
 EOF
 chmod +x "$tmp/bin/uname" "$tmp/bin/sudo"
 export PATH="$tmp/bin:$PATH"
@@ -76,15 +80,22 @@ assert_contains "the summary counts the failure" "$output" "1 failed"
 assert_not_contains "the runner itself never refreshes apt" "$(< "$SUDO_LOG")" "apt-get"
 
 # shellcheck disable=SC2016 # Expanded when the stub component runs.
-stub_component config 'echo "HOMEBREW_NO_SUDO=${HOMEBREW_NO_SUDO:-}"'
+stub_component apt 'touch "$SUDO_EXPIRED"; run_as_root true'
+# shellcheck disable=SC2016 # Expanded when the stub component runs.
+stub_component config 'echo "INSTALLER_SUDO_NONINTERACTIVE=${INSTALLER_SUDO_NONINTERACTIVE:-}"'
 : > "$SUDO_LOG"
 rm -rf "$tmp/state"
-output="$(installer apt config)"
+output="$(SUDO_EXPIRED="$tmp/sudo-expired" installer apt config)"
 assert_eq "a clean run succeeds" "$?" "0"
 assert_contains "a clean run completes" "$output" "Installation complete"
 assert_contains "the runner authenticates sudo once up front" "$(< "$SUDO_LOG")" "-v"
 run_dir="$(echo "$tmp"/state/linux-utils/install/*/)"
-assert_contains "Linux runs set HOMEBREW_NO_SUDO so brew does not reset sudo" \
-    "$(< "${run_dir}config.log")" "HOMEBREW_NO_SUDO=1"
+assert_contains "steps export INSTALLER_SUDO_NONINTERACTIVE so sudo never hangs behind the spinner" \
+    "$(< "${run_dir}config.log")" "INSTALLER_SUDO_NONINTERACTIVE=1"
+if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+    assert_contains "run_as_root passes -n to sudo inside a step" "$(< "$SUDO_LOG")" "-n true"
+    assert_eq "a lost sudo ticket re-authenticates visibly before the next sudo step" \
+        "$(grep -cx -- '-v' "$SUDO_LOG")" "2"
+fi
 
 test_result

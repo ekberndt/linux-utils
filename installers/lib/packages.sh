@@ -405,10 +405,10 @@ upgrade_flatpaks() {
     [[ "$had_failure" == false ]]
 }
 
-brew_install_formula() { "$BREW" install "$@"; }
-brew_install_cask() { "$BREW" install --cask "$@"; }
-brew_formula_installed() { "$BREW" list --formula "${1##*/}" >/dev/null 2>&1; }
-brew_cask_installed() { "$BREW" list --cask "${1##*/}" >/dev/null 2>&1; }
+brew_install_formula() { run_brew "$BREW" install "$@"; }
+brew_install_cask() { run_brew "$BREW" install --cask "$@"; }
+brew_formula_installed() { run_brew "$BREW" list --formula "${1##*/}" >/dev/null 2>&1; }
+brew_cask_installed() { run_brew "$BREW" list --cask "${1##*/}" >/dev/null 2>&1; }
 
 # install_brew_package_list <brew> <manifest>
 # Manifest extra: "--cask" installs a cask rather than a formula. Tapped entries
@@ -421,8 +421,8 @@ install_brew_package_list() {
     local -a formulae=() casks=()
 
     require_file "$packages_file"
-    installed_formulae=$'\n'"$("$BREW" list --formula -1 2>/dev/null)"$'\n'
-    installed_casks=$'\n'"$("$BREW" list --cask -1 2>/dev/null)"$'\n'
+    installed_formulae=$'\n'"$(run_brew "$BREW" list --formula -1 2>/dev/null)"$'\n'
+    installed_casks=$'\n'"$(run_brew "$BREW" list --cask -1 2>/dev/null)"$'\n'
 
     while IFS= read -r line; do
         entry="$(package_entry "$line")"
@@ -445,7 +445,7 @@ install_brew_package_list() {
 
         if [[ "$package" == */*/* ]]; then
             tap="${package%/*}"
-            if ! "$BREW" tap "$tap" || ! "$BREW" trust "$trust_flag" "$package"; then
+            if ! run_brew "$BREW" tap "$tap" || ! run_brew "$BREW" trust "$trust_flag" "$package"; then
                 print_error "Failed to tap or trust: $package"
                 had_failure=true
                 continue
@@ -481,7 +481,7 @@ install_brew_package_list() {
 # is brew reporting them.
 brew_due() {
     local outdated
-    outdated="$("$BREW" outdated --verbose)" || [[ -n "$outdated" ]] || return 1
+    outdated="$(run_brew "$BREW" outdated --verbose)" || [[ -n "$outdated" ]] || return 1
     sed -E -e '/\[pinned at/d' -e 's/^([^ ]+) \((.*)\) (<|!=) (.*)$/\1 \2 -> \4/' <<<"$outdated"
 }
 
@@ -490,8 +490,8 @@ brew_due() {
 # the repository's FETCH_HEAD and reads it the same way for auto-update.
 upgrade_brew_packages() {
     local BREW="$1" due
-    if ! refreshed_within_hour "$("$BREW" --repository)/.git/FETCH_HEAD" &&
-        ! "$BREW" update; then
+    if ! refreshed_within_hour "$(run_brew "$BREW" --repository)/.git/FETCH_HEAD" &&
+        ! run_brew "$BREW" update; then
         print_error "brew update failed"
         return 1
     fi
@@ -501,10 +501,10 @@ upgrade_brew_packages() {
         return 1
     fi
     [[ -n "$due" ]] || return 0
-    if ! HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" upgrade; then
+    if ! run_brew env HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" upgrade; then
         print_error "brew upgrade failed"
         return 1
     fi
     report_upgraded "$due" brew_due
-    "$BREW" cleanup || print_warning "brew cleanup failed"
+    run_brew "$BREW" cleanup || print_warning "brew cleanup failed"
 }

@@ -47,9 +47,12 @@ print_updated() { print_success "Updated: $1"; record_status updated "$1"; }
 print_skipped() { echo "Skipped: $1"; record_status skipped "$1"; }
 
 # Run a system-level command directly for root and through sudo otherwise.
+# Inside run_step, fail fast instead of hanging on a prompt the spinner hides.
 run_as_root() {
     if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
         "$@"
+    elif [[ -n "${INSTALLER_SUDO_NONINTERACTIVE:-}" ]]; then
+        sudo -n "$@"
     else
         sudo "$@"
     fi
@@ -195,14 +198,14 @@ last_version() {
 }
 
 cli_version() {
-    "$1" --version 2>/dev/null | last_version
+    "$@" --version 2>/dev/null | last_version
 }
 
 # Echo " (1.2.3)" for a command that reports a version, and nothing otherwise;
 # not every CLI here answers --version.
 version_suffix() {
     local version
-    version="$(cli_version "$1")"
+    version="$(cli_version "$@")"
     printf '%s' "${version:+ ($version)}"
 }
 
@@ -407,19 +410,36 @@ BREW_CANDIDATES=(
     "/usr/local/bin/brew"
 )
 
+# Homebrew's brew.sh runs `/usr/bin/sudo --reset-timestamp` unconditionally,
+# wiping the controlling terminal's sudo cache. Running brew in a detached
+# session removes /dev/tty so the reset cannot touch the installer's session.
+run_brew() {
+    if [[ "$(uname -s)" != Linux ]] || ! command -v setsid >/dev/null 2>&1; then
+        "$@"
+        return
+    fi
+    (
+        setsid "$@" &
+        pid=$!
+        trap 'kill -TERM -- -"$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 130' INT
+        trap 'kill -TERM -- -"$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 143' TERM
+        wait "$pid"
+    )
+}
+
 # Echo a runnable brew binary. Homebrew is not on a non-login installer's PATH,
 # so fall back to the standard prefixes before giving up.
 find_brew() {
     local candidate path
 
     if path="$(command -v brew 2>/dev/null)" && [[ -x "$path" ]] &&
-        "$path" --version >/dev/null 2>&1; then
+        run_brew "$path" --version >/dev/null 2>&1; then
         echo "$path"
         return 0
     fi
 
     for candidate in "${BREW_CANDIDATES[@]}"; do
-        if [[ -x "$candidate" ]] && "$candidate" --version >/dev/null 2>&1; then
+        if [[ -x "$candidate" ]] && run_brew "$candidate" --version >/dev/null 2>&1; then
             echo "$candidate"
             return 0
         fi
