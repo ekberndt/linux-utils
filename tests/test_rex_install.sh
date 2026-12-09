@@ -35,7 +35,7 @@ assert_contains "macOS plan accepts rex" "$(macos plan rex)" "Rex"
 
 # Isolate from /usr/bin so a host with /usr/bin/rex installed still tests a
 # fresh install.
-for cmd in sh bash dirname grep tail chmod cat; do
+for cmd in sh bash dirname grep tail chmod cat id; do
     ln -s "$(command -v "$cmd")" "$tmp/sysbin/$cmd"
 done
 
@@ -50,7 +50,15 @@ printf '%s\n' "$*" >> "$CURL_LOG"
 cat <<'INSTALL'
 cat > "$INSTALL_BIN/rex" <<'REX'
 #!/bin/bash
-[[ "${1:-}" == version ]] && { echo "rex 1.0.1"; exit 0; }
+printf 'rex %s\n' "$*" >> "$REX_LOG"
+case "$*" in
+    version) echo "rex 1.0.1"; exit 0 ;;
+    "server install")
+        [[ -e "$REX_SERVER_FAIL" ]] && exit 1
+        : > "$REX_SOCKET_ACTIVE"
+        exit 0
+        ;;
+esac
 echo "Error: unknown flag: ${1:-}" >&2
 exit 2
 REX
@@ -58,6 +66,7 @@ chmod +x "$INSTALL_BIN/rex"
 INSTALL
 CURL
 chmod +x "$tmp/bin/curl"
+: > "$tmp/rex.log"
 
 run_rex_linux() {
     : > "$tmp/status"
@@ -66,6 +75,10 @@ run_rex_linux() {
         PATH="$tmp/install-bin:$tmp/bin:$tmp/sysbin" \
         CURL_LOG="$tmp/curl.log" \
         CURL_FAIL="$tmp/curl-fail" \
+        REX_LOG="$tmp/rex.log" \
+        REX_SERVER_FAIL="$tmp/rex-server-fail" \
+        REX_SOCKET_ACTIVE="$tmp/rex-socket-active" \
+        REX_LINGER_ACTIVE="$tmp/rex-linger-active" \
         INSTALL_BIN="$tmp/install-bin" \
         INSTALLER_STATUS_FILE="$tmp/status" \
         bash "$ROOT/installers/rex/install.sh"
@@ -93,6 +106,85 @@ run_rex_linux >/dev/null
 assert_eq "a failed Linux download fails the component" "$?" "1"
 assert_contains "a failed Linux download records an error" "$(< "$tmp/status")" \
     "$(printf 'error\tFailed to install rex')"
+rm -f "$tmp/curl-fail"
+
+# --- Linux with active systemd user manager: rex server install + linger ----
+
+mkdir -p "$tmp/systemd-bin"
+cat > "$tmp/systemd-bin/systemctl" <<'SYSTEMCTL'
+#!/bin/bash
+case "$*" in
+    "--user show-environment") exit 0 ;;
+    "--user is-enabled --quiet rex.socket"|"--user is-active --quiet rex.socket")
+        [[ -e "$REX_SOCKET_ACTIVE" ]]
+        exit $?
+        ;;
+esac
+exit 1
+SYSTEMCTL
+cat > "$tmp/systemd-bin/loginctl" <<'LOGINCTL'
+#!/bin/bash
+printf 'loginctl %s\n' "$*" >> "$REX_LOG"
+case "${1:-}" in
+    show-user)
+        [[ -e "$REX_LINGER_ACTIVE" ]] && echo yes || echo no
+        exit 0
+        ;;
+    enable-linger)
+        : > "$REX_LINGER_ACTIVE"
+        exit 0
+        ;;
+esac
+exit 1
+LOGINCTL
+cat > "$tmp/systemd-bin/sudo" <<'SUDO'
+#!/bin/bash
+while [[ "${1:-}" == -* ]]; do shift; done
+exec "$@"
+SUDO
+chmod +x "$tmp/systemd-bin/systemctl" "$tmp/systemd-bin/loginctl" "$tmp/systemd-bin/sudo"
+
+run_rex_linux_systemd() {
+    : > "$tmp/status"
+    env -i \
+        HOME="$tmp/home" \
+        PATH="$tmp/install-bin:$tmp/systemd-bin:$tmp/bin:$tmp/sysbin" \
+        CURL_LOG="$tmp/curl.log" \
+        CURL_FAIL="$tmp/curl-fail" \
+        REX_LOG="$tmp/rex.log" \
+        REX_SERVER_FAIL="$tmp/rex-server-fail" \
+        REX_SOCKET_ACTIVE="$tmp/rex-socket-active" \
+        REX_LINGER_ACTIVE="$tmp/rex-linger-active" \
+        INSTALL_BIN="$tmp/install-bin" \
+        INSTALLER_STATUS_FILE="$tmp/status" \
+        bash "$ROOT/installers/rex/install.sh"
+}
+
+: > "$tmp/rex.log"
+rm -f "$tmp/rex-socket-active" "$tmp/rex-linger-active"
+sd_out="$(run_rex_linux_systemd)"
+assert_eq "Linux install with systemd configures Rex user server" "$?" "0"
+assert_contains "it runs rex server install" "$(< "$tmp/rex.log")" "rex server install"
+assert_contains "it enables lingering" "$(< "$tmp/rex.log")" "loginctl enable-linger"
+assert_contains "it reports Rex user server updated" "$(< "$tmp/status")" \
+    "$(printf 'updated\tRex user server (rex.socket)')"
+assert_contains "it reports lingering enabled" "$sd_out" "lingering for"
+
+: > "$tmp/rex.log"
+sd_rerun="$(run_rex_linux_systemd)"
+assert_eq "converged Linux systemd re-run succeeds" "$?" "0"
+assert_eq "converged re-run records nothing so step reads already current" "$(< "$tmp/status")" ""
+assert_not_contains "converged re-run does not re-run rex server install" "$(< "$tmp/rex.log")" "server install"
+assert_not_contains "converged re-run does not re-enable lingering" "$(< "$tmp/rex.log")" "enable-linger"
+assert_contains "converged re-run reports active server" "$sd_rerun" "Rex user server already active"
+
+rm -f "$tmp/rex-socket-active"
+touch "$tmp/rex-server-fail"
+run_rex_linux_systemd >/dev/null
+assert_eq "a failed rex server install fails the component" "$?" "1"
+assert_contains "a failed rex server install records an error" "$(< "$tmp/status")" \
+    "$(printf 'error\tFailed to configure Rex user server')"
+rm -f "$tmp/rex-server-fail" "$tmp/install-bin/rex"
 
 # --- macOS: Homebrew rex-app cask -------------------------------------------
 
