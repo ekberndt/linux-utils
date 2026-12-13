@@ -156,13 +156,14 @@ Notable component contracts:
   build upstream ships for every arch: its Linux desktop builds are amd64-only
   and its Snap is discontinued. `netron model.onnx` serves the viewer on
   `localhost:8080`; `-b` opens a browser.
-- `cargo` ensures Rustup and stable Rust and runs `rustup update` when
-  `rustup check` finds one. It installs what is missing from
-  [`cargo/cargo_packages.txt`](cargo/cargo_packages.txt), leaving a binary
-  another manager installed to it, then runs `cargo install` once per crate
-  cargo installed from crates.io, with the options it was installed with
-  (features, a `--version` pin). `cargo install` rebuilds only a crate with a
-  newer release; git and path installs are left alone.
+- `cargo` ensures Rustup, stable Rust, and `cargo-binstall`, and runs
+  `rustup update` when `rustup check` finds one. It installs what is missing
+  from [`cargo/cargo_packages.txt`](cargo/cargo_packages.txt), leaving a binary
+  another manager installed to it, then upgrades every crate cargo installed
+  from crates.io. Plain crates go through `cargo binstall` (prebuilt release
+  binaries, falling back to compiling from source); crates with recorded
+  options (features, a `--version` pin, a non-release profile) stay on
+  `cargo install`. Git and path installs are left alone.
 - `gh` installs Ubuntu's packaged GitHub CLI without adding an external APT
   repository or signing key (the `apt` component upgrades it), upgrades
   installed extensions, then installs the `gh-stack` extension. Installing an
@@ -232,7 +233,7 @@ needs. The helpers worth reaching for:
 | `report_upgraded` | Report an upgrade by asking the manager what is still outdated |
 | `report_version_changes` | Report what moved between two `name version` listings |
 | `install_batch` | A package set, retried one at a time if the transaction fails |
-| `missing_apt_packages` / `apt_install` | APT packages not yet installed; install them |
+| `missing_apt_packages` / `apt_install` | APT packages not yet installed; install only the missing ones |
 | `find_brew` / `run_brew` | Homebrew off a non-login PATH; on Linux, detaches `/dev/tty` so brew cannot reset `sudo`, and runs as the prefix owner via `sudo -H -u` when another user owns Homebrew |
 | `configure_shell_rcs` | A line added to `.profile`/`.bashrc`/`.zprofile` |
 

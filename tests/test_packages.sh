@@ -237,8 +237,13 @@ assert_eq "a translated apt-cache does not hide a virtual name" \
     "$(LANG=de_DE.UTF-8 apt_installed libfuse2 && echo yes || echo no)" "yes"
 unset -f dpkg-query apt-cache
 
-# apt_install refreshes the index first when the last `apt-get update` is over
-# an hour old, and marks its own refresh so the next install skips it.
+# apt_install skips packages already installed, refreshes the index when the
+# last `apt-get update` is over an hour old, and marks its own refresh so the
+# next install skips it.
+# shellcheck disable=SC2329
+dpkg-query() {
+    printf 'ii \talready-here\t\n'
+}
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/apt-get" <<'EOF'
 #!/bin/bash
@@ -253,10 +258,16 @@ APT_UPDATE_STAMP="$tmp/update-success-stamp"
 # Steps run with stdin closed, so dpkg must not stop to ask about a conffile.
 unattended="-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 
+touch -d '2 hours ago' "$APT_UPDATE_STAMP"
+: > "$APT_LOG"
+(PATH="$tmp/bin:$PATH" apt_install already-here)
+assert_eq "an already-installed package skips refresh and apt-get" \
+    "$(xargs < "$APT_LOG")" ""
+
 touch "$APT_UPDATE_STAMP"
 : > "$APT_LOG"
-(PATH="$tmp/bin:$PATH" apt_install git)
-assert_eq "an index refreshed within the hour installs without a refresh" \
+(PATH="$tmp/bin:$PATH" apt_install already-here git)
+assert_eq "an index refreshed within the hour installs only missing packages without a refresh" \
     "$(xargs < "$APT_LOG")" "$unattended install git"
 
 touch -d '2 hours ago' "$APT_UPDATE_STAMP"
@@ -271,7 +282,7 @@ rm -f "$APT_UPDATE_STAMP"
 (PATH="$tmp/bin:$PATH" apt_install curl)
 assert_eq "a missing stamp refreshes once, and the refresh marks the index fresh" \
     "$(xargs < "$APT_LOG")" "update --error-on=any $unattended install git $unattended install curl"
-unset -f run_as_root
+unset -f dpkg-query run_as_root
 
 # install_brew_package_list: tapped entries tap + trust before install, and
 # match installed packages by short formula/cask name.

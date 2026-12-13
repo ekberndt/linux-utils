@@ -146,7 +146,7 @@ hook wiring); ask the user before filling one.
 ### Vendor install scripts
 
 - **Where:** every `install_from_web_script` call under `installers/`, plus
-  Homebrew (`installers/homebrew/install.sh`) and rustup
+  Homebrew (`installers/homebrew/install.sh`) and rustup / cargo-binstall
   (`installers/cargo/install.sh`).
 - **Check:** the vendor doc linked in each script's header still gives the
   same URL, binary, location and flags, and has not moved to another install
