@@ -945,7 +945,7 @@ assert_contains "a fresh zoxide install names its version" "$records" \
     "$(printf 'installed\tzoxide (0.11.0)')"
 rm -f "$tmp/home/.local/bin/zoxide" "$tmp/home/.bashrc"
 
-# --- cargo: rustup update on `rustup check`, crates through cargo install ---
+# --- cargo: rustup update on `rustup check`, crates through binstall/cargo ---
 
 stub rustup <<'EOF'
 case "$*" in
@@ -953,7 +953,7 @@ case "$*" in
     update) [[ -e "$STUB/rustup-fails" ]] && exit 1; bash "$DRAIN" rustup-check rustup ;;
     "run stable rustc --version") echo "rustc 1.100.0 (0ef1bc386 2026-11-09)" ;;
     "run stable cargo install --list") cat "$STUB/crates" ;;
-    "run stable cargo install "*)
+    "run stable cargo install "*|"run stable cargo binstall "*)
         [[ -e "$STUB/cargo-fails" ]] && exit 101
         [[ -e "$STUB/crates-next" ]] && mv "$STUB/crates-next" "$STUB/crates"
         exit 0
@@ -961,7 +961,7 @@ case "$*" in
 esac
 EOF
 mkdir -p "$tmp/home/.cargo/bin"
-for bin in just dust just-lsp rg bat; do
+for bin in cargo-binstall just dust just-lsp rg bat; do
     printf '#!/bin/bash\n' > "$tmp/home/.cargo/bin/$bin"
     chmod +x "$tmp/home/.cargo/bin/$bin"
 done
@@ -1001,15 +1001,15 @@ assert_contains "a toolchain update names old -> new" "$records" \
 assert_contains "a rustup self-update names old -> new" "$records" "$(updated "rustup 1.29.2 -> 1.29.3")"
 # Given several crates, cargo refreshes the sparse index for the first only.
 for crate in just du-dust just-lsp; do
-    assert_eq "$crate gets a cargo install of its own" \
-        "$(ran "rustup run stable cargo install $crate")" "ran"
+    assert_eq "$crate gets a cargo binstall of its own" \
+        "$(ran "rustup run stable cargo binstall --no-confirm --disable-telemetry $crate")" "ran"
 done
 assert_contains "an upgraded crate names old -> new" "$records" "$(updated "just v1.58.0 -> v1.59.0")"
 assert_eq "a crate outside the list is upgraded with the features it was installed with" \
     "$(ran "rustup run stable cargo install ripgrep --features pcre2")" "ran"
-assert_eq "a pinned crate stays within its version requirement" \
+assert_eq "a pinned crate stays on cargo install to keep its version requirement" \
     "$(ran "rustup run stable cargo install bat --version ^0.24")" "ran"
-assert_not_contains "a git install is not reinstalled from crates.io" "$calls" "cargo install mytool"
+assert_not_contains "a git install is not reinstalled from crates.io" "$calls" "mytool"
 
 echo "stable-x86_64-unknown-linux-gnu - update available: 1.100.0 (0ef1bc386 2026-11-09) -> 1.101.0 (1a2b3c4d5 2026-11-20)" \
     > "$STUB/rustup-check"
@@ -1041,16 +1041,42 @@ rm "$STUB/rustup-check-fails"
 
 touch "$STUB/cargo-fails"
 component cargo
-assert_eq "a failed cargo install fails the component" "$rc" "1"
-assert_contains "a failed cargo install says so" "$records" "$(errored "Failed to upgrade: du-dust")"
+assert_eq "a failed cargo upgrade fails the component" "$rc" "1"
+assert_contains "a failed cargo upgrade says so" "$records" "$(errored "Failed to upgrade: du-dust")"
 rm "$STUB/cargo-fails"
 
-# A missing crate from the list installs as it stands.
+# Missing cargo-binstall bootstraps from its release script before installing crates.
+rm "$tmp/home/.cargo/bin/cargo-binstall"
+cat > "$STUB/script" <<'EOF'
+printf '#!/bin/bash\n' > "$HOME/.cargo/bin/cargo-binstall"
+chmod +x "$HOME/.cargo/bin/cargo-binstall"
+printf 'cargo-binstall v1.19.0:\n    cargo-binstall\n' >> "$STUB/crates"
+EOF
+component cargo
+assert_eq "missing cargo-binstall bootstraps cleanly" "$rc" "0"
+assert_contains "cargo-binstall fetches its release installer" "$calls" \
+    "curl -fsSL https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh"
+assert_contains "newly bootstrapped cargo-binstall is reported installed" "$records" \
+    "$(printf 'installed\tcargo-binstall v1.19.0')"
+assert_not_contains "newly bootstrapped cargo-binstall is not immediately re-upgraded" "$calls" \
+    "cargo binstall --no-confirm --disable-telemetry cargo-binstall"
+
+rm "$tmp/home/.cargo/bin/cargo-binstall"
+touch "$STUB/download-fails"
+component cargo
+assert_eq "a failed cargo-binstall download fails the component" "$rc" "1"
+assert_contains "a failed cargo-binstall download says so" "$records" \
+    "$(errored "Failed to install cargo-binstall")"
+rm "$STUB/download-fails"
+printf '#!/bin/bash\n' > "$tmp/home/.cargo/bin/cargo-binstall"
+chmod +x "$tmp/home/.cargo/bin/cargo-binstall"
+
+# A missing crate from the list installs via cargo binstall.
 installs "du-dust 1.2.6 $crates_io" "just 1.59.0 $crates_io"
 rm "$tmp/home/.cargo/bin/just-lsp"
 component cargo
-assert_eq "a missing crate from the list is installed" \
-    "$(ran "rustup run stable cargo install just-lsp")" "ran"
+assert_eq "a missing crate from the list is installed via cargo binstall" \
+    "$(ran "rustup run stable cargo binstall --no-confirm --disable-telemetry just-lsp")" "ran"
 printf '#!/bin/bash\n' > "$tmp/home/.cargo/bin/just-lsp"
 chmod +x "$tmp/home/.cargo/bin/just-lsp"
 
@@ -1061,10 +1087,10 @@ chmod +x "$tmp/bin/just"
 rm "$tmp/home/.cargo/bin/just"
 printf 'du-dust v1.2.6:\n    dust\njust-lsp v0.8.0:\n    just-lsp\n' > "$STUB/crates"
 component cargo
-assert_eq "a binary another manager installed is not handed to cargo" \
-    "$(ran "rustup run stable cargo install just")" "did not run"
-assert_eq "the crates cargo owns still go through cargo" \
-    "$(ran "rustup run stable cargo install du-dust")" "ran"
+assert_eq "a binary another manager installed is not handed to cargo binstall" \
+    "$(ran "rustup run stable cargo binstall --no-confirm --disable-telemetry just")" "did not run"
+assert_eq "the crates cargo owns still go through cargo binstall" \
+    "$(ran "rustup run stable cargo binstall --no-confirm --disable-telemetry du-dust")" "ran"
 rm "$tmp/bin/just"
 
 # --- gh: installed extensions ------------------------------------------------

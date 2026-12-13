@@ -1,7 +1,8 @@
 #!/bin/bash
 set -uo pipefail
 
-# Rustup, stable Rust, and the crates in cargo_packages.txt.
+# Rustup, stable Rust, cargo-binstall, and the crates in cargo_packages.txt.
+# https://rustup.rs  https://github.com/cargo-bins/cargo-binstall
 
 # shellcheck source=../lib/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/common.sh"
@@ -9,6 +10,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/common.sh"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PACKAGES_FILE="$SCRIPT_DIR/cargo_packages.txt"
 RUSTUP_INSTALL_URL="https://sh.rustup.rs"
+BINSTALL_INSTALL_URL="https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh"
 CARGO_BIN_DIR="$HOME/.cargo/bin"
 CARGO_PATH_LINE="export PATH=\"\$HOME/.cargo/bin:\$PATH\""
 RUSTUP_BIN="$CARGO_BIN_DIR/rustup"
@@ -176,12 +178,40 @@ for key, spec in installs.items():
 PY
 }
 
+ensure_binstall() {
+    cargo_binary_installed cargo-binstall && return 0
+
+    echo "Installing cargo-binstall..."
+    if ! BINSTALL_DISABLE_TELEMETRY=true run_vendor_script "$BINSTALL_INSTALL_URL" sh; then
+        print_error "Failed to install cargo-binstall"
+        return 1
+    fi
+    if ! cargo_binary_installed cargo-binstall; then
+        print_error "cargo-binstall installer finished but binary not found"
+        return 1
+    fi
+}
+
+# Prebuilt binaries ignore custom build flags (--features, --profile) and
+# binstall does not preserve --version pins in .crates2.json, so keep any crate
+# with recorded options on `cargo install`. Plain crates use `cargo binstall`,
+# which downloads release binaries and falls back to compiling.
+install_crate() {
+    if (( $# > 1 )); then
+        "$RUSTUP_PATH" run stable cargo install "$@"
+    else
+        "$RUSTUP_PATH" run stable cargo binstall --no-confirm --disable-telemetry "$1"
+    fi
+}
+
 ensure_rust_toolchain || exit 1
 
 if ! installed_crates="$(cargo_crate_versions)" || ! upgrades="$(registry_crate_installs)"; then
     print_error "Could not list the crates cargo installed"
     exit 1
 fi
+
+ensure_binstall || exit 1
 
 # A missing crate from the list installs. One whose binary is present is either
 # cargo's, and upgraded below, or another manager's, and left to it.
@@ -192,23 +222,22 @@ while IFS= read -r line; do
     parse_cargo_entry "$entry" || continue
     cargo_binary_installed "$bin" && continue
 
-    if ! "$RUSTUP_PATH" run stable cargo install "$crate"; then
+    if ! install_crate "$crate"; then
         print_error "Failed to install: $crate"
         had_failure=true
     elif ! cargo_binary_installed "$bin"; then
-        print_error "cargo install $crate finished but binary '$bin' not found"
+        print_error "cargo binstall $crate finished but binary '$bin' not found"
         had_failure=true
     fi
 done < <(read_package_list "$PACKAGES_FILE")
 
 # Every crate cargo installed from crates.io, the list's and the user's own.
-# `cargo install` rebuilds only one with a newer release. One crate per call:
-# given several, cargo refreshes the index only for the first, and the sparse
-# crates.io index is per crate, so the rest were judged against a stale cache
-# and a newer release surfaced one crate per run.
+# One crate per call: given several, cargo refreshes the index only for the
+# first, and the sparse crates.io index is per crate, so the rest were judged
+# against a stale cache and a newer release surfaced one crate per run.
 while IFS=$'\t' read -ra install; do
     (( ${#install[@]} )) || continue
-    if ! "$RUSTUP_PATH" run stable cargo install "${install[@]}"; then
+    if ! install_crate "${install[@]}"; then
         print_error "Failed to upgrade: ${install[0]}"
         had_failure=true
     fi

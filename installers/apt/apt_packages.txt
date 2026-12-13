@@ -5,11 +5,23 @@
 git # version control
 git-lfs # large files in git; postinst runs `git lfs install --system`
 python3-pip # python package manager
+ca-certificates # TLS root certificates
 curl # download files
 wget # download files
 gpg # encryption
+gnupg # OpenPGP keyring and signing tools
+apt-transport-https # HTTPS transport for APT repositories
+lsb-release # distribution codename detection
+build-essential # compiler toolchain
 make # build tools
+procps # process utilities
+file # file type identification
+unzip # archive extraction
+zstd # Zstandard compression (required by Ollama installer)
 ripgrep # search files recursively
+fd-find # file finder used by editors and scripts
+fontconfig # font configuration and cache
+xclip # X11 clipboard utility
 htop # System monitoring
 nvtop # NVIDIA GPU monitoring
 libfuse2 # FUSE library (AppImage); provides libfuse2t64 on 24.04+

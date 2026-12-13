@@ -103,9 +103,17 @@ apt_get() {
         -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
 }
 
+# Install only the named packages dpkg does not already have, so prerequisite
+# calls from downstream components cost no apt-get or sudo when batched upfront.
 apt_install() {
+    local -a missing=()
+    local package
+    while IFS= read -r package; do
+        [[ -n "$package" ]] && missing+=("$package")
+    done < <(missing_apt_packages "$@")
+    (( ${#missing[@]} )) || return 0
     apt_index_fresh || apt_refresh || return 1
-    apt_get install "$@"
+    apt_get install "${missing[@]}"
 }
 
 # apt refuses every transaction while a previous dpkg run is unfinished, so one

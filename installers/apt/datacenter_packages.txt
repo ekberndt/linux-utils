@@ -23,6 +23,7 @@ python3-venv # Python virtual environments
 rclone # cloud and remote storage transfer
 ripgrep # recursive text search
 rsync # incremental file transfer
+tmux # terminal multiplexer
 tree # directory tree display
 unzip # archive extraction
 wget # download files
