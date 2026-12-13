@@ -135,6 +135,8 @@ def rex_folders(dry_run: bool = False) -> list[tuple[set[str], str]]:
         or (os.environ.get("REX_BIN_DIR") and shutil.which("rex", path=os.environ["REX_BIN_DIR"]))
         or shutil.which("rex", path=os.path.expanduser("~/.local/bin"))
         or shutil.which("rex", path=rex_macos_dir)
+        or shutil.which("rex", path="/Applications/Rex.app/Contents/MacOS")
+        or shutil.which("rex", path="/opt/homebrew/bin")
     )
     if not rex:
         return []

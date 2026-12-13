@@ -237,25 +237,29 @@ hook wiring); ask the user before filling one.
 
 ### rex contract
 
-- **Where:** `skills/land/scripts/close_terminal.sh`,
+- **Where:** `installers/rex/install.sh`, `skills/land/scripts/close_terminal.sh`,
   `skills/cleanup/scripts/cleanup_worktrees.sh`,
   `skills/worktree/scripts/start_feature_worktree.sh`, `.bash_aliases`
   (`*/rex/agent/*` per-terminal SSH agent socket path), and the stub `rex` in
-  `tests/test_close_terminal.sh` and `tests/test_cleanup_worktrees.sh` rely on
-  `$REX_BLOCK`, `$REX_BIN_DIR`,
+  `tests/test_rex_install.sh`, `tests/test_close_terminal.sh`, and
+  `tests/test_cleanup_worktrees.sh` rely on
+  `rex server install` (`rex.socket` user unit), `$REX_BLOCK`, `$REX_BIN_DIR`,
   `~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex`
-  (macOS fallback), `rex --autostart=false ls --json`,
+  and `/Applications/Rex.app/Contents/MacOS/rex` (macOS fallbacks),
+  `rex --autostart=false ls --json`,
   `block ls -s <session> --json`, `block call -s <session_or_block> -b <block> process`
   (`last_exit`, `child.pid`, `child.cwd`, `ancestors[].pid`, `ancestors[].cwd`, `foreground.cwd`),
   `block close -s <block> <block>`, and
   `api call -s <block> session.new_block` (`flavor: "com.superlogical.terminal.shell"`,
   `options.shell: "none"`, `options.command`, `options.exit.on_completion`,
   `options.exit.quick_exit_threshold_ms`).
-- **Check:** `rex version`, `rex block --help`, `rex api describe session.new_block --json`,
+- **Check:** `rex version`, `rex server --help`, `rex block --help`,
+  `rex api describe session.new_block --json`,
   `rex api describe block.close --json`, and `rex block types --json` for those
   flags, methods and fields.
 - **Update:** the scripts, skills and stubs together.
-- **Verify:** `bash tests/test_close_terminal.sh`,
+- **Verify:** `bash tests/test_rex_install.sh`,
+  `bash tests/test_close_terminal.sh`,
   `bash tests/test_cleanup_worktrees.sh`,
   `bash tests/test_start_feature_worktree.sh`,
   `bash tests/test_ssh_agent.sh`; close a scratch Rex block via

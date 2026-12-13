@@ -45,11 +45,19 @@ EOF
 # close and post-close archive land in the log in order.
 cat > "$tmp/bin/rex" <<EOF
 #!/bin/bash
+pwd >/dev/null 2>&1 || { echo "rex: getcwd failed" >&2; exit 1; }
 echo "rex \$*" >> "$tmp/log"
 [[ "\${1:-}" == --autostart=false ]] && shift
 case "\${1:-} \${2:-}" in
     "block call")
-        printf '{"child": {"pid": %s}}\n' "\$(bash "$tmp/pid_of" rex_is)"
+        if [[ -e "$tmp/rex_fail" ]]; then
+            echo "server unreachable" >&2
+            exit 1
+        elif [[ -e "$tmp/rex_ancestor_only" ]]; then
+            printf '{"child": {"pid": 999996}, "ancestors": [{"pid": %s}, {"pid": 999996}]}\n' "\$(bash "$tmp/pid_of" rex_is)"
+        else
+            printf '{"child": {"pid": %s}}\n' "\$(bash "$tmp/pid_of" rex_is)"
+        fi
         ;;
     "api call")
         shift 2
@@ -167,18 +175,55 @@ assert_not_contains "without archiving anything" "$(< "$tmp/log")" "archive"
 
 # On macOS Rex installs its CLI inside the bundled Rex Server.app, so
 # close_terminal.sh must still find it when PATH and REX_BIN_DIR omit it.
+# Isolate system tools into a scratch bin dir rather than dropping /usr/bin,
+# which also holds rex on Linux hosts that have the Rex package installed.
 macos_rex_dir="$tmp/macos-home/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
-mkdir -p "$macos_rex_dir"
+mkdir -p "$macos_rex_dir" "$tmp/no-rex-sysbin"
 cp "$tmp/bin/rex" "$macos_rex_dir/rex"
-no_rex_path="$(python3 -c '
-import os, sys
-print(":".join(p for p in sys.argv[1].split(":") if p and not os.access(os.path.join(p, "rex"), os.X_OK)))
-' "$PATH")"
+for cmd in sh bash ps python3 mktemp tr sed rm sleep cat dirname; do
+    ln -sf "$(command -v "$cmd")" "$tmp/no-rex-sysbin/$cmd"
+done
 : > "$tmp/log"
 # shellcheck disable=SC2016 # Expanded by the intermediate bash.
-env -i HOME="$tmp/macos-home" PATH="$no_rex_path" REX_BLOCK=block:b9 \
+env -i HOME="$tmp/macos-home" PATH="$tmp/no-rex-sysbin" REX_BLOCK=block:b9 \
     bash -c 'echo $$ > "$1"; "$2" -c "bash \"\$1\"; exit \$?" _ "$3"' _ "$tmp/near" "$tmp/claude/claude" "$close" >/dev/null 2>&1
 assert_eq "a Rex agent finds the macOS bundled rex when REX_BIN_DIR is unset" "$?" "0"
 assert_contains "and closes its Rex block via that binary" "$(< "$tmp/log")" "block close -s block:b9 block:b9"
+
+# After cleanup_worktrees.sh --self deletes the worktree, close_terminal.sh
+# starts in a removed cwd; moving to HOME keeps rex from failing on getcwd().
+deleted_dir="$tmp/deleted-wt"
+mkdir -p "$deleted_dir"
+echo unset > "$tmp/tmux_is"
+echo unset > "$tmp/herdr_is"
+echo near > "$tmp/rex_is"
+: > "$tmp/log"
+# shellcheck disable=SC2016 # Expanded by the intermediate bash.
+(
+    cd "$deleted_dir" || exit 1
+    rmdir "$deleted_dir"
+    env -i HOME="$tmp" PATH="$tmp/bin:$PATH" REX_BLOCK=block:b9 \
+        bash -c 'echo $$ > "$1"; "$2" -c "bash \"\$1\"; exit \$?" _ "$3"' _ "$tmp/near" "$tmp/claude/claude" "$close"
+) >/dev/null 2>&1
+assert_eq "close_terminal succeeds in Rex even after its cwd is deleted" "$?" "0"
+assert_contains "and closes its Rex block from the deleted cwd" "$(< "$tmp/log")" "block close -s block:b9 block:b9"
+
+# On macOS child may be root /usr/bin/login while the shell sits in ancestors.
+touch "$tmp/rex_ancestor_only"
+close_with unset unset near claude >/dev/null
+assert_eq "a Rex block matching via ancestors[].pid closes cleanly" "$?" "0"
+assert_contains "and closes its Rex block via ancestors" "$(< "$tmp/log")" "block close -s block:b9 block:b9"
+rm -f "$tmp/rex_ancestor_only"
+
+# Failures explain why: unreachable rex server vs plain SSH without REX_BLOCK.
+touch "$tmp/rex_fail"
+out="$(close_with unset unset near claude)"
+assert_eq "a failing rex block call fails cleanly" "$?" "1"
+assert_contains "it surfaces the rex block call error" "$out" "server unreachable"
+rm -f "$tmp/rex_fail"
+
+out="$(env -i HOME="$tmp" PATH="$tmp/bin:$PATH" SSH_CONNECTION="10.0.0.1 12345 10.0.0.2 22" bash "$close" 2>&1)"
+assert_eq "a plain SSH session fails cleanly without closing anything" "$?" "1"
+assert_contains "it names plain SSH in the diagnostic" "$out" "plain SSH session"
 
 test_result

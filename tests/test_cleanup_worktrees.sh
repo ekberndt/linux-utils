@@ -313,17 +313,17 @@ assert_contains "a worktree a Rex block's ancestor shell is in stays" "$out" \
     "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
 
 # Outside a Rex terminal on macOS, REX_BIN_DIR is unset and rex lives inside the
-# bundled Rex Server.app rather than on PATH.
+# bundled Rex Server.app rather than on PATH. Isolate system tools into a
+# scratch bin dir rather than dropping /usr/bin (which holds rex on Linux).
 macos_rex_home="$tmp/rex-macos-home"
 macos_rex_dir="$macos_rex_home/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 mkdir -p "$macos_rex_dir" "$tmp/bin-no-rex"
 cp "$tmp/bin/hc" "$tmp/bin-no-rex/hc"
 cp "$tmp/bin/rex" "$macos_rex_dir/rex"
-no_rex_path="$tmp/bin-no-rex:$(python3 -c '
-import os, sys
-print(":".join(p for p in sys.argv[1].split(":") if p and not os.access(os.path.join(p, "rex"), os.X_OK)))
-' "$PATH")"
-out="$(cd "$repo" && HOME="$macos_rex_home" PATH="$no_rex_path" bash "$cleanup" 2>&1)"
+for cmd in sh bash env python3 git ps; do
+    ln -sf "$(command -v "$cmd")" "$tmp/bin-no-rex/$cmd"
+done
+out="$(cd "$repo" && HOME="$macos_rex_home" PATH="$tmp/bin-no-rex" bash "$cleanup" 2>&1)"
 assert_contains "cleanup finds macOS bundled rex when PATH and REX_BIN_DIR omit it" "$out" \
     "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
 

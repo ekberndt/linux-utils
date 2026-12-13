@@ -177,8 +177,11 @@ Notable component contracts:
   Both run on Linux and macOS.
 - `rex` runs Superlogical's install script on Linux to add the Rex APT
   repository and install `rex` (the `apt` component upgrades it afterwards),
-  and installs the `rex-app` Homebrew cask on macOS (the app updates itself,
-  and [`macos/brew.txt`](../macos/brew.txt) includes it on a plain macOS run).
+  configures the personal systemd user server (`rex server install` /
+  `rex.socket`) and lingering when systemd user units are available so remote
+  Rex clients connect natively, and installs the `rex-app` Homebrew cask on
+  macOS (the app updates itself, and [`macos/brew.txt`](../macos/brew.txt)
+  includes it on a plain macOS run).
 - `lazyvim` uses Homebrew on a workstation and macOS. As root on Linux it
   installs Neovim's official release under `/opt` and Tree-sitter CLI through
   NodeSource npm. On every target it installs the LazyVim starter under

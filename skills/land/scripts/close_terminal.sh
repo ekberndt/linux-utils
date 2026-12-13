@@ -11,11 +11,15 @@ set -euo pipefail
 # archive a thread during its own turn, so the helper that ends the agent
 # archives it afterwards, from outside the agent's process tree.
 
+# cleanup_worktrees.sh --self deletes the caller's worktree before invoking us,
+# leaving cwd unlinked; move out so rex/hc/tmux never fail on getcwd().
+cd "${HOME:-/}" 2>/dev/null || cd /
+
 # Agent shells inherit the Herdr core's PATH, which lacks ~/.local/bin, where
 # hc, rex and codex link themselves; on macOS the Rex CLI lives inside the
-# bundled Rex Server.app unless REX_BIN_DIR is inherited.
+# bundled Rex Server.app or Rex.app unless REX_BIN_DIR is inherited.
 rex_macos_dir="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
-PATH="$PATH:$HOME/.local/bin${REX_BIN_DIR:+:$REX_BIN_DIR}:$rex_macos_dir"
+PATH="$PATH:$HOME/.local/bin${REX_BIN_DIR:+:$REX_BIN_DIR}:$rex_macos_dir:/Applications/Rex.app/Contents/MacOS:/opt/homebrew/bin"
 
 tmux_pid=""
 if [[ -n "${TMUX_PANE:-}" ]]; then
@@ -26,10 +30,38 @@ if [[ -n "${HC_TERMINAL_ID:-}" ]]; then
     herdr_pid="$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null |
         python3 -c 'import json, sys; print(json.load(sys.stdin)["pid"] or "")' 2>/dev/null || true)"
 fi
-rex_pid=""
+rex_pids=""
+rex_err=""
 if [[ -n "${REX_BLOCK:-}" ]]; then
-    rex_pid="$(rex --autostart=false block call -s "$REX_BLOCK" -b "$REX_BLOCK" process 2>/dev/null |
-        python3 -c 'import json, sys; print((json.load(sys.stdin).get("child") or {}).get("pid") or "")' 2>/dev/null || true)"
+    if ! command -v rex >/dev/null 2>&1; then
+        rex_err="REX_BLOCK is set, but rex was not found on PATH"
+    else
+        rex_err_file="$(mktemp)"
+        if rex_json="$(rex --autostart=false block call -s "$REX_BLOCK" -b "$REX_BLOCK" process 2>"$rex_err_file")"; then
+            # On macOS child is root /usr/bin/login and the shell lives in ancestors;
+            # match any PID in the block's process tree, matching cleanup_worktrees.sh.
+            rex_pids="$(python3 -c '
+import json, sys
+proc = json.load(sys.stdin)
+child = proc.get("child") or {}
+ancestors = proc.get("ancestors") or []
+seen = set()
+for pid in (child.get("pid"), *(a.get("pid") for a in ancestors if isinstance(a, dict))):
+    if pid and str(pid) not in seen:
+        seen.add(str(pid))
+        print(pid)
+' <<<"$rex_json" 2>/dev/null || true)"
+            if [[ -n "$rex_pids" ]]; then
+                rex_pids=$'\n'"$rex_pids"$'\n'
+            else
+                rex_err="REX_BLOCK is set, but rex block call process returned no PIDs"
+            fi
+        else
+            rex_err="$(tr '\n' ' ' <"$rex_err_file" | sed 's/[[:space:]]*$//')"
+            rex_err="REX_BLOCK is set, but rex block call process failed${rex_err:+: $rex_err}"
+        fi
+        rm -f -- "$rex_err_file"
+    fi
 fi
 
 # Shell run by the helper: retry what only works once the agent is gone.
@@ -91,12 +123,20 @@ while [[ -n "$pid" && "$pid" -gt 1 ]]; do
     elif [[ "$pid" == "$herdr_pid" ]]; then
         close_herdr_terminal
         exit 0
-    elif [[ "$pid" == "$rex_pid" ]]; then
+    elif [[ -n "$rex_pids" && "$rex_pids" == *$'\n'"$pid"$'\n'* ]]; then
         close_rex_block
         exit 0
     fi
     pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
 done
 
-echo "close_terminal: no tmux pane, Herdr terminal, or Rex block of this agent to close" >&2
+detail=""
+if [[ -n "$rex_err" ]]; then
+    detail=" ($rex_err)"
+elif [[ -n "${REX_BLOCK:-}" ]]; then
+    detail=" (REX_BLOCK is set, but its PIDs are not ancestors of this process)"
+elif [[ -z "${TMUX_PANE:-}${HC_TERMINAL_ID:-}" && -n "${SSH_CONNECTION:-}" ]]; then
+    detail=" (plain SSH session; connect via a Rex remote host or run inside tmux/Herdr)"
+fi
+echo "close_terminal: no tmux pane, Herdr terminal, or Rex block of this agent to close$detail" >&2
 exit 1
