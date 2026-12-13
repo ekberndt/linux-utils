@@ -234,7 +234,7 @@ needs. The helpers worth reaching for:
 | `report_version_changes` | Report what moved between two `name version` listings |
 | `install_batch` | A package set, retried one at a time if the transaction fails |
 | `missing_apt_packages` / `apt_install` | APT packages not yet installed; install only the missing ones |
-| `find_brew` / `run_brew` | Homebrew off a non-login PATH, detached from `/dev/tty` on Linux so it cannot reset `sudo` |
+| `find_brew` / `run_brew` | Homebrew off a non-login PATH; on Linux, detaches `/dev/tty` so brew cannot reset `sudo`, and runs as the prefix owner via `sudo -H -u` when another user owns Homebrew |
 | `configure_shell_rcs` | A line added to `.profile`/`.bashrc`/`.zprofile` |
 
 ## Config sync
