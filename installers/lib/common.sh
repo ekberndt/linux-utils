@@ -410,10 +410,10 @@ BREW_CANDIDATES=(
     "/usr/local/bin/brew"
 )
 
-# Homebrew's brew.sh runs `/usr/bin/sudo --reset-timestamp` unconditionally,
-# wiping the controlling terminal's sudo cache. Running brew in a detached
-# session removes /dev/tty so the reset cannot touch the installer's session.
-run_brew() {
+# Run a command in a detached session on Linux (no /dev/tty) so Homebrew's
+# unconditional `/usr/bin/sudo --reset-timestamp` cannot clear the caller's
+# controlling-terminal sudo ticket.
+_run_detached() {
     if [[ "$(uname -s)" != Linux ]] || ! command -v setsid >/dev/null 2>&1; then
         "$@"
         return
@@ -427,19 +427,61 @@ run_brew() {
     )
 }
 
+# Print the non-root username that owns <brew> when another user installed it
+# (e.g. a shared Linux workstation's /home/linuxbrew/.linuxbrew). Accepts the
+# same `[env VAR=VAL...] <brew> ...` form as run_brew.
+brew_owner() {
+    local bin resolved stat_out uid owner
+    if [[ "${1:-}" == env ]]; then
+        shift
+        while [[ "${1:-}" == *=* ]]; do
+            shift
+        done
+    fi
+    bin="${1:-}"
+    [[ -n "$bin" ]] || return 1
+    resolved="$(command -v "$bin" 2>/dev/null)" || return 1
+    stat_out="$(stat -Lc '%u:%U' "$resolved" 2>/dev/null)" || return 1
+    [[ "$stat_out" == *:* ]] || return 1
+    uid="${stat_out%%:*}"
+    owner="${stat_out#*:}"
+    [[ -n "$uid" && -n "$owner" && "$owner" != UNKNOWN ]] || return 1
+    [[ "$uid" != 0 && "$uid" != "${EUID:-$(id -u)}" ]] || return 1
+    printf '%s\n' "$owner"
+}
+
+# Run a Homebrew command (`run_brew [env VAR=VAL...] <brew> ...`).
+# On Linux, when another non-root user owns Homebrew, run as that user through
+# sudo from `/` (Ubuntu's 0750 $HOME makes the caller's cwd unreadable to the
+# owner, which bin/brew rejects). That keeps the shared prefix owned by one
+# account and keeps brew's `sudo --reset-timestamp` off the caller's ticket.
+# Otherwise detach /dev/tty with setsid.
+run_brew() {
+    local owner
+    if [[ "$(uname -s)" == Linux ]] && owner="$(brew_owner "$@")"; then
+        if [[ -n "${INSTALLER_SUDO_NONINTERACTIVE:-}" ]]; then
+            (cd / && sudo -n -H -u "$owner" -- "$@")
+        else
+            (cd / && sudo -H -u "$owner" -- "$@")
+        fi
+        return
+    fi
+    _run_detached "$@"
+}
+
 # Echo a runnable brew binary. Homebrew is not on a non-login installer's PATH,
 # so fall back to the standard prefixes before giving up.
 find_brew() {
     local candidate path
 
     if path="$(command -v brew 2>/dev/null)" && [[ -x "$path" ]] &&
-        run_brew "$path" --version >/dev/null 2>&1; then
+        _run_detached "$path" --version >/dev/null 2>&1; then
         echo "$path"
         return 0
     fi
 
     for candidate in "${BREW_CANDIDATES[@]}"; do
-        if [[ -x "$candidate" ]] && run_brew "$candidate" --version >/dev/null 2>&1; then
+        if [[ -x "$candidate" ]] && _run_detached "$candidate" --version >/dev/null 2>&1; then
             echo "$candidate"
             return 0
         fi

@@ -133,6 +133,70 @@ EOF
     assert_eq "run_brew preserves the command exit status" "$probe_rc" "7"
 fi
 
+# On Linux, when another non-root user owns Homebrew (shared workstation),
+# run_brew runs as that user from `/` via sudo, while find_brew avoids sudo.
+shared_brew="$tmp/shared-brew"
+cat > "$shared_brew" <<'EOF'
+#!/bin/bash
+printf 'direct:%s\n' "$*"
+EOF
+chmod +x "$shared_brew"
+
+other_uid=$(( ${EUID:-$(id -u)} + 1000 ))
+run_brew_stubbed() {
+    local os="$1" stat_reply="$2"
+    shift 2
+    (
+        # shellcheck disable=SC2329
+        uname() {
+            if [[ "${1:-}" == -s ]]; then echo "$os"; else command uname "$@"; fi
+        }
+        # shellcheck disable=SC2329
+        stat() {
+            [[ -n "$stat_reply" ]] || return 1
+            if [[ "${3:-}" == "$shared_brew" ]]; then
+                printf '%s\n' "$stat_reply"
+            else
+                printf '0:root\n'
+            fi
+        }
+        # shellcheck disable=SC2329
+        sudo() { printf 'pwd=%s args=%s\n' "$PWD" "$*"; }
+        "$@"
+    )
+}
+
+assert_eq "run_brew switches to the Homebrew owner from /" \
+    "$(run_brew_stubbed Linux "$other_uid:alex" run_brew "$shared_brew" update)" \
+    "pwd=/ args=-H -u alex -- $shared_brew update"
+assert_eq "non-interactive run_brew passes -n to sudo" \
+    "$(INSTALLER_SUDO_NONINTERACTIVE=1 run_brew_stubbed Linux "$other_uid:alex" run_brew "$shared_brew" update)" \
+    "pwd=/ args=-n -H -u alex -- $shared_brew update"
+assert_eq "run_brew inspects the brew binary behind env VAR=VAL" \
+    "$(run_brew_stubbed Linux "$other_uid:alex" run_brew env HOMEBREW_NO_AUTO_UPDATE=1 "$shared_brew" upgrade)" \
+    "pwd=/ args=-H -u alex -- env HOMEBREW_NO_AUTO_UPDATE=1 $shared_brew upgrade"
+assert_eq "run_brew never runs Homebrew as root" \
+    "$(run_brew_stubbed Linux "0:root" run_brew "$shared_brew" --version)" \
+    "direct:--version"
+assert_eq "run_brew ignores an unmapped owning UID" \
+    "$(run_brew_stubbed Linux "$other_uid:UNKNOWN" run_brew "$shared_brew" --version)" \
+    "direct:--version"
+assert_eq "run_brew runs directly on macOS without GNU stat or sudo" \
+    "$(run_brew_stubbed Darwin "" run_brew "$shared_brew" --version)" \
+    "direct:--version"
+
+found_shared="$(
+    # shellcheck disable=SC2329
+    uname() { if [[ "${1:-}" == -s ]]; then echo Linux; else command uname "$@"; fi; }
+    # shellcheck disable=SC2329
+    stat() { printf '%s:alex\n' "$other_uid"; }
+    # shellcheck disable=SC2329
+    sudo() { return 1; }
+    BREW_CANDIDATES=("$shared_brew")
+    PATH="/usr/bin:/bin" find_brew
+)"
+assert_eq "find_brew detects a shared Homebrew without sudo" "$found_shared" "$shared_brew"
+
 if command -v unshare >/dev/null 2>&1 && unshare -Ur true 2>/dev/null; then
     # shellcheck disable=SC2016 # COMMON_LIB is expanded by the nested shell.
     result="$(COMMON_LIB="$ROOT/installers/lib/common.sh" unshare -Ur env \
