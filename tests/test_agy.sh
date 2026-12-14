@@ -88,6 +88,8 @@ assert_contains "injects statusLine command" \
     "$settings" '"command": "~/.agents/scripts/statusline-worktree"'
 assert_contains "injects window title command" \
     "$settings" 'conversation_title'
+assert_contains "enables context usage indicator" \
+    "$settings" $'"usageIndicators": [\n    "context"\n  ]'
 assert_contains "injects low verbosity default" \
     "$settings" '"verbosity": "low"'
 assert_contains "preserves user-defined hooks" \

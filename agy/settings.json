@@ -17,5 +17,8 @@
     "command": "python3 -c 'import json,sys; print(json.load(sys.stdin).get(\"conversation_title\") or \"Antigravity\")'"
   },
   "toolPermission": "always-proceed",
+  "usageIndicators": [
+    "context"
+  ],
   "verbosity": "low"
 }

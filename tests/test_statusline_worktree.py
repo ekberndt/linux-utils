@@ -86,7 +86,8 @@ class StatuslineWorktreeTests(unittest.TestCase):
             self.assertIn("main", primary_out)
             self.assertIn("Claude Opus high fast", primary_out)
             self.assertIn("refactor-session", primary_out)
-            self.assertIn("12.5K used", primary_out)
+            self.assertIn("10.0K context", primary_out)
+            self.assertNotIn("12.5K", primary_out)
             self.assertIn("1.5K in", primary_out)
             self.assertIn("450 out", primary_out)
             self.assertIn("200K window", primary_out)
@@ -98,6 +99,11 @@ class StatuslineWorktreeTests(unittest.TestCase):
                     "conversation_id": "e90b846d-18f9-4103-b483-5e5c5bcd6049",
                     "conversation_title": "AI Session Naming Feedback",
                     "workspace": {"current_dir": str(wt)},
+                    "context_window": {
+                        "total_input_tokens": 14528,
+                        "total_output_tokens": 61074,
+                        "context_window_size": 1048576,
+                    },
                     "rate_limits": {
                         "five_hour": {"used_percentage": 92},
                     },
@@ -111,6 +117,9 @@ class StatuslineWorktreeTests(unittest.TestCase):
             self.assertIn(str(wt), wt_out)
             self.assertIn("\uf459 1", wt_out)
             self.assertIn("AI Session Naming Feedback", wt_out)
+            self.assertIn("14.5K context", wt_out)
+            self.assertNotIn("75.6K", wt_out)
+            self.assertIn("1.0M window", wt_out)
             self.assertIn("5h 8% left", wt_out)
 
 

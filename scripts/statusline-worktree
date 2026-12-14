@@ -25,7 +25,7 @@ ICON_DIFF = "\uf459"
 ICON_DIR = "\uf07b"
 ICON_MODEL = "\uf2db"
 ICON_TITLE = "\uf02b"
-ICON_USED = "\uf0e4"
+ICON_CONTEXT = "\uf0e4"
 ICON_IN = "\uf063"
 ICON_OUT = "\uf062"
 ICON_WINDOW = "\uf2d0"
@@ -186,9 +186,10 @@ def main() -> int:
     session_id = clean(data.get("session_id") or data.get("conversation_id"))
     title = clean(data.get("session_name") or data.get("conversation_title")) or session_id[:8]
     transcript = clean(data.get("transcript_path"))
-    used = int(ctx.get("total_input_tokens") or 0) + int(
-        ctx.get("total_output_tokens") or 0
-    )
+    # total_input_tokens is current context occupancy in both Claude Code and
+    # Antigravity; total_output_tokens is cumulative in Antigravity and excluded
+    # from used_percentage in both CLIs.
+    context_tokens = int(ctx.get("total_input_tokens") or 0)
     window = int(ctx.get("context_window_size") or 0)
     used_pct = five_hr.get("used_percentage")
     budget_left = (
@@ -252,7 +253,7 @@ def main() -> int:
     add(RED, ICON_DIFF, changed_files)
     add(CYAN, ICON_MODEL, model_group)
     add(MAGENTA, ICON_TITLE, clamp(title, 48))
-    add(YELLOW, ICON_USED, label(used, "used"))
+    add(YELLOW, ICON_CONTEXT, label(context_tokens, "context"))
     add(BLUE, ICON_IN, label(tokens_in, "in"))
     add(BLUE, ICON_OUT, label(tokens_out, "out"))
     add(DIM, ICON_WINDOW, label(window, "window"))
