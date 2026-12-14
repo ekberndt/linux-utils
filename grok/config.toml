@@ -1,8 +1,17 @@
 [skills]
 paths = ["~/.agents/skills"]
 
+[compat.claude]
+# Grok loads ~/.grok/hooks/agent-tmux.json; disable Claude hook compatibility so
+# ~/.claude/settings.json hooks do not double-fire synchronously with async errors.
+hooks = false
+
 [ui]
 follow_up_behavior = "queue"
+
+[ui.status_line]
+type = "builtin"
+items = ["cwd", "model", "context", "session-name"]
 
 [privacy]
 # Suppresses the "Help improve Grok" opt-in nudge banner on fresh machines;

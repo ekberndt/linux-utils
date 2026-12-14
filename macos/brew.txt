@@ -1,6 +1,7 @@
 # Formulae by default; append --cask for applications.
 git
 git-lfs
+jq
 wget
 curl
 fish

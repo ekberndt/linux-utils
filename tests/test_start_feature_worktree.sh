@@ -16,7 +16,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 # whoever runs the tests, label their Herdr terminal, or record a Rex block.
 export HOME="$tmp/home"
 mkdir "$HOME"
-unset HC_TERMINAL_ID REX_BLOCK
+unset HC_TERMINAL_ID REX_BLOCK TMUX TMUX_PANE
 
 git init -q --bare -b main "$tmp/origin.git"
 git init -q -b main "$tmp/seed"
@@ -58,10 +58,24 @@ assert_eq "it labels the agent's Herdr terminal with the new worktree" \
     "$(cat "$HOME/hc.log")" "label t9 agent_dir=$third"
 
 # A Rex agent also stays in its launch directory, so the helper records the
-# new worktree under ~/.agents/rex/agent-dirs/<block_id> for cleanup to read.
+# new worktree under ~/.agents/rex/agent-dirs/<block_id> for cleanup to read
+# and renames the Rex block for the branch.
+cat > "$HOME/bin/rex" <<EOF
+#!/bin/bash
+echo "\$*" >> "$HOME/rex.log"
+EOF
+chmod +x "$HOME/bin/rex"
 fourth="$tmp/repo__worktrees/feat-fourth-task"
-(cd "$tmp/repo" && REX_BLOCK=block:b9 bash "$start" feat/fourth-task >/dev/null 2>&1)
+(cd "$tmp/repo" && REX_BLOCK=block:b9 PATH="$HOME/bin:$PATH" bash "$start" feat/fourth-task >/dev/null 2>&1)
 assert_eq "it records the new worktree for the agent's Rex block" \
     "$(cat "$HOME/.agents/rex/agent-dirs/block:b9")" "$fourth"
+assert_eq "it renames the Rex block for the branch slug" \
+    "$(cat "$HOME/rex.log")" "--autostart=false block rename block:b9 fourth-task"
+
+# When running tmux inside Rex, tmux tracks the pane itself; skip writing the
+# outer Rex block's single-slot agent-dirs entry so cleanup --self works.
+(cd "$tmp/repo" && REX_BLOCK=block:b10 TMUX_PANE=%1 PATH="$HOME/bin:$PATH" bash "$start" fix/fifth-task >/dev/null 2>&1)
+assert_eq "tmux inside Rex does not record under REX_BLOCK" \
+    "$(test -e "$HOME/.agents/rex/agent-dirs/block:b10" && echo exists || echo missing)" "missing"
 
 test_result
