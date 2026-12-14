@@ -20,12 +20,15 @@ socket="linux-utils-agent-test-$$"
 # assertions care about — strip the conventional-commit type — never fires.
 repo="$(mktemp -d)"
 worktree="$repo-second"
+test_home="$(mktemp -d)"
+export HOME="$test_home"
+unset REX_BLOCK HC_TERMINAL_ID
 git -C "$repo" init -q -b feat/window-naming-probe
 git -C "$repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m probe
 
 tmux -L "$socket" kill-server 2>/dev/null || true
 tmux -L "$socket" -f /dev/null new-session -d -s t -c "$repo" -x 80 -y 24
-trap 'tmux -L "$socket" kill-server 2>/dev/null || true; rm -rf -- "$repo" "$worktree"' EXIT
+trap 'tmux -L "$socket" kill-server 2>/dev/null || true; rm -rf -- "$repo" "$worktree" "$test_home"' EXIT
 
 if tmux -L "$socket" source-file "$ROOT/tmux/tmux.conf" 2>/dev/null; then
     echo "ok   tmux.conf parses"
@@ -121,5 +124,47 @@ agent_tmux state clear
 assert_eq "clear drops the state" "$(win_opt @agent_state)" ""
 assert_eq "clear restores renaming" "$(win_flag automatic-rename)" "on"
 assert_eq "clear forgets the worktree" "$(win_opt @agent_dir)" ""
+
+# Multi-pane window: a second pane clearing must not clobber pane 0's waiting state.
+pane0="$TMUX_PANE"
+pane1="$(tmux -L "$socket" split-window -t "$pane0" -P -F '#{pane_id}' -c "$repo")"
+TMUX_PANE="$pane0" agent_tmux state waiting
+TMUX_PANE="$pane1" agent_tmux state busy
+TMUX_PANE="$pane1" agent_tmux state clear
+assert_eq "second pane clear preserves first pane waiting state" "$(win_opt @agent_state)" "waiting"
+assert_eq "second pane clear keeps automatic-rename pinned" "$(win_flag automatic-rename)" "off"
+TMUX_PANE="$pane0" agent_tmux state clear
+assert_eq "clearing last active pane clears window state" "$(win_opt @agent_state)" ""
+tmux -L "$socket" kill-pane -t "$pane1"
+
+# Leaked TMUX_PANE inside Rex (pane_pid not ancestor of this process) must not
+# mutate an unrelated outer tmux window.
+REX_BLOCK="block:fake" TMUX_PANE="$pane0" agent_tmux state error
+assert_eq "leaked TMUX_PANE with REX_BLOCK does not mutate outer window" "$(win_opt @agent_state)" ""
+
+# Outside tmux (Rex default), state is a fast no-op.
+(unset TMUX_PANE; agent_tmux state busy)
+assert_eq "unset TMUX_PANE exits cleanly" "$?" "0"
+
+# agy-stop reads terminationReason from stdin: ERROR -> hard error, else soft done.
+printf '{"terminationReason":"ERROR"}\n' | TMUX_PANE="$pane0" agent_tmux state agy-stop
+assert_eq "agy-stop maps ERROR to error" "$(win_opt @agent_state)" "error"
+TMUX_PANE="$pane0" agent_tmux state monitor
+printf '{"terminationReason":"NO_TOOL_CALL"}\n' | TMUX_PANE="$pane0" agent_tmux state agy-stop
+assert_eq "agy-stop non-error yields to monitor" "$(win_opt @agent_state)" "monitor"
+TMUX_PANE="$pane0" agent_tmux state busy
+printf '{"terminationReason":"NO_TOOL_CALL"}\n' | TMUX_PANE="$pane0" agent_tmux state agy-stop
+assert_eq "agy-stop non-error marks done" "$(win_opt @agent_state)" "done"
+TMUX_PANE="$pane0" agent_tmux state clear
+
+# Session names with spaces must work in jump (targets window_id @N).
+tmux -L "$socket" new-session -d -s "work space" -c "$repo" -x 80 -y 24
+ws_pane0="$(tmux -L "$socket" display-message -p -t 'work space:0' '#{pane_id}')"
+tmux -L "$socket" new-window -t "work space:" -c "$repo"
+tmux -L "$socket" set -w -t "work space:1" @agent_state "waiting"
+tmux -L "$socket" select-window -t "work space:0"
+agent_tmux jump "$ws_pane0"
+assert_eq "jump switches windows in session names with spaces" \
+    "$(tmux -L "$socket" display-message -p -t 'work space' '#{window_index}')" "1"
 
 test_result

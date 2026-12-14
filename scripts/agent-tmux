@@ -1,298 +1,431 @@
 #!/usr/bin/env bash
 # agent-tmux: mirror coding-agent state onto the tmux window running the agent,
 # then navigate to the windows that want you.
+#
+# Written in Bash 3.2-compatible shell (zero Python) so hooks exit in <1ms when
+# running outside tmux (e.g. directly in Rex) and batch tmux IPC inside tmux.
 set -euo pipefail
-exec python3 - "$@" <<'PY'
-import os
-from pathlib import Path
-import shutil
-import subprocess
-import sys
-import time
 
-USAGE = """\
-agent-tmux: mirror coding-agent state onto the tmux window running the agent,
+USAGE='agent-tmux: mirror coding-agent state onto the tmux window running the agent,
 then navigate to the windows that want you.
 
 Usage:
-  agent-tmux state <idle|busy|monitor|waiting|done|error|clear> [--soft]
+  agent-tmux state <idle|busy|monitor|waiting|done|error|clear|agy-stop> [--soft]
   agent-tmux worktree <path>    # the checkout this agent moved to
   agent-tmux seen <window-id>   # a window you looked at is no longer "done"
   agent-tmux jump <pane-id>     # select the next window wanting attention
-  agent-tmux menu <pane-id>     # picker over every agent window"""
+  agent-tmux menu <pane-id>     # picker over every agent window'
 
-GLYPHS = {
-    "idle": ("○", "colour240"),
-    "busy": ("◐", "colour75"),
-    "monitor": ("◇", "colour44"),
-    "waiting": ("◆", "colour214"),
-    "done": ("●", "colour114"),
-    "error": ("✖", "colour167"),
+# UTF-8 bytes directly for macOS Bash 3.2 compatibility (no $'\u....').
+GLYPH_IDLE=$'\xe2\x97\x8b'     # ○
+GLYPH_BUSY=$'\xe2\x97\x90'     # ◐
+GLYPH_MONITOR=$'\xe2\x97\x87'  # ◇
+GLYPH_WAITING=$'\xe2\x97\x86'  # ◆
+GLYPH_DONE=$'\xe2\x97\x8f'     # ●
+GLYPH_ERROR=$'\xe2\x9c\x96'    # ✖
+ELLIPSIS=$'\xe2\x80\xa6'       # …
+
+# Kept in sync with skills/worktree/SKILL.md (see MAINTENANCE.md).
+CONVENTIONAL_PREFIXES="feat/ fix/ docs/ refactor/ perf/ test/ build/ ci/ chore/"
+MENU_KEYS="123456789abcdefgilmnoprstuvxyz"
+
+render_state() {
+    case "$1" in
+        idle)    printf '#[fg=colour240,bold]%s#[default]' "$GLYPH_IDLE" ;;
+        busy)    printf '#[fg=colour75,bold]%s#[default]' "$GLYPH_BUSY" ;;
+        monitor) printf '#[fg=colour44,bold]%s#[default]' "$GLYPH_MONITOR" ;;
+        waiting) printf '#[fg=colour214,bold]%s#[default]' "$GLYPH_WAITING" ;;
+        done)    printf '#[fg=colour114,bold]%s#[default]' "$GLYPH_DONE" ;;
+        error)   printf '#[fg=colour167,bold]%s#[default]' "$GLYPH_ERROR" ;;
+        *)       return 1 ;;
+    esac
 }
-ATTENTION = {"waiting", "done", "error"}
-CONVENTIONAL_PREFIXES = (
-    "feat/",
-    "fix/",
-    "docs/",
-    "refactor/",
-    "perf/",
-    "test/",
-    "build/",
-    "ci/",
-    "chore/",
-)
-MENU_KEYS = "123456789abcdefgilmnoprstuvxyz"
 
+state_rank() {
+    case "$1" in
+        error)   echo 6 ;;
+        waiting) echo 5 ;;
+        done)    echo 4 ;;
+        busy)    echo 3 ;;
+        monitor) echo 2 ;;
+        idle)    echo 1 ;;
+        *)       echo 0 ;;
+    esac
+}
 
-def tmux(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["tmux", *args], text=True, capture_output=True, check=False)
+# True when $1 is an ancestor PID of this shell. Guards against a leaked
+# $TMUX_PANE inherited into an outer multiplexer (e.g. Rex or Herdr launched
+# from inside tmux) while still allowing tmux running inside Rex.
+is_ancestor_pid() {
+    local target="$1" pid="$$" ppid="" stat_rest=""
+    [[ -n $target && $target =~ ^[0-9]+$ ]] || return 1
+    while [[ -n $pid && $pid != "0" && $pid != "1" ]]; do
+        [[ $pid == "$target" ]] && return 0
+        if [[ -r "/proc/$pid/stat" ]]; then
+            # Field 4 in /proc/<pid>/stat is PPID; strip up to last ')' first
+            # because comm (field 2) can contain spaces or parentheses.
+            stat_rest="$(< "/proc/$pid/stat")"
+            stat_rest="${stat_rest##*) }"
+            read -r _ ppid _ <<< "$stat_rest"
+        else
+            ppid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d '[:space:]')" || return 1
+        fi
+        [[ $ppid == "$pid" ]] && break
+        pid="$ppid"
+    done
+    [[ $pid == "$target" ]]
+}
 
+# Verify that $TMUX_PANE actually owns this process when another multiplexer's
+# env var is also present (Rex/Herdr). Returns 1 if the pane is unrelated.
+pane_owns_self() {
+    local pane_pid="$1"
+    if [[ -n ${REX_BLOCK:-} || -n ${HC_TERMINAL_ID:-} ]]; then
+        is_ancestor_pid "$pane_pid"
+        return $?
+    fi
+    return 0
+}
 
-def render(state: str) -> str | None:
-    if state not in GLYPHS:
-        return None
-    glyph, color = GLYPHS[state]
-    return f"#[fg={color},bold]{glyph}#[default]"
-
-
-def repo_name(directory: str) -> str:
-    res = subprocess.run(
-        ["git", "-C", directory, "rev-parse", "--git-common-dir"],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if res.returncode != 0 or not res.stdout.strip():
-        return ""
-    common = (Path(directory) / res.stdout.strip()).resolve()
-    return common.parent.name
-
-
-def window_label(directory: str) -> str | None:
-    if (
-        subprocess.run(
-            ["git", "-C", directory, "rev-parse", "--git-dir"],
-            capture_output=True,
-            check=False,
-        ).returncode
-        != 0
-    ):
-        return None
-    branch = subprocess.run(
-        ["git", "-C", directory, "branch", "--show-current"],
-        text=True,
-        capture_output=True,
-        check=False,
-    ).stdout.strip()
-    if not branch:
-        branch = (
-            subprocess.run(
-                ["git", "-C", directory, "rev-parse", "--short", "HEAD"],
-                text=True,
-                capture_output=True,
-                check=False,
-            ).stdout.strip()
-            or "detached"
-        )
-    for prefix in CONVENTIONAL_PREFIXES:
-        if branch.startswith(prefix):
-            branch = branch[len(prefix) :]
+window_label() {
+    local dir="$1" branch="" prefix
+    [[ -n $dir && -d $dir ]] || return 1
+    branch="$(git --no-optional-locks -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
+    if [[ $branch == "HEAD" || -z $branch ]]; then
+        branch="$(git --no-optional-locks -C "$dir" rev-parse --short HEAD 2>/dev/null)" || branch=""
+        [[ -n $branch ]] || branch="detached"
+    fi
+    for prefix in $CONVENTIONAL_PREFIXES; do
+        if [[ $branch == "$prefix"* ]]; then
+            branch="${branch#"$prefix"}"
             break
-    if len(branch) > 20:
-        branch = branch[:19] + "…"
-    return branch
+        fi
+    done
+    if (( ${#branch} > 20 )); then
+        branch="${branch:0:19}${ELLIPSIS}"
+    fi
+    printf '%s' "$branch"
+}
 
+repo_name() {
+    local dir="$1" common="" resolved=""
+    [[ -n $dir && -d $dir ]] || return 0
+    common="$(git --no-optional-locks -C "$dir" rev-parse --git-common-dir 2>/dev/null)" || return 0
+    [[ -n $common ]] || return 0
+    if [[ $common != /* ]]; then
+        common="$dir/$common"
+    fi
+    resolved="$(cd "$common" 2>/dev/null && pwd -P)" || return 0
+    resolved="${resolved%/.git}"
+    printf '%s' "${resolved##*/}"
+}
 
-def checkout(agent_dir: str, pane_path: str) -> str:
-    return agent_dir if agent_dir and os.path.isdir(agent_dir) else pane_path
+elapsed() {
+    local since="$1" now delta
+    [[ $since =~ ^[0-9]+$ ]] || return 0
+    now="$(date +%s)"
+    delta=$(( now - since ))
+    (( delta < 0 )) && delta=0
+    if (( delta < 60 )); then
+        printf '%ds' "$delta"
+    elif (( delta < 3600 )); then
+        printf '%dm' "$(( delta / 60 ))"
+    else
+        printf '%dh%dm' "$(( delta / 3600 ))" "$(( (delta % 3600) / 60 ))"
+    fi
+}
 
+refresh_clients() {
+    local client
+    while IFS= read -r client; do
+        [[ -n $client ]] && tmux refresh-client -S -t "$client" 2>/dev/null || true
+    done < <(tmux list-clients -F '#{client_name}' 2>/dev/null || true)
+}
 
-def refresh() -> None:
-    clients = tmux("list-clients", "-F", "#{client_name}").stdout.splitlines()
-    for client in clients:
-        if client:
-            tmux("refresh-client", "-S", "-t", client)
+# Recompute window-level @agent_state / @agent_status / @agent_since / @agent_dir
+# from per-pane @pane_agent_* options so split windows never let one pane clear
+# or downgrade another pane's urgent state.
+sync_window_aggregate() {
+    local win_id="$1" rename_dir="${2:-}"
+    local best_state="" best_rank=0 best_since="" best_dir=""
+    local p_state p_since p_dir rank status label
+    while IFS=$'\x1f' read -r p_state p_since p_dir _; do
+        [[ -n $p_dir && -z $best_dir ]] && best_dir="$p_dir"
+        [[ -n $p_state ]] || continue
+        rank="$(state_rank "$p_state")"
+        if (( rank > best_rank )); then
+            best_rank="$rank"
+            best_state="$p_state"
+            best_since="$p_since"
+            [[ -n $p_dir ]] && best_dir="$p_dir"
+        fi
+    done < <(tmux list-panes -t "$win_id" -F $'#{@pane_agent_state}\x1f#{@pane_agent_since}\x1f#{@pane_agent_dir}\x1f_' 2>/dev/null || true)
 
-
-def elapsed(since: str) -> str:
-    if not since.isdigit():
-        return ""
-    delta = max(0, int(time.time()) - int(since))
-    if delta < 60:
-        return f"{delta}s"
-    if delta < 3600:
-        return f"{delta // 60}m"
-    return f"{delta // 3600}h{(delta % 3600) // 60}m"
-
-
-def cmd_state(args: list[str]) -> int:
-    if not args or not args[0]:
-        print("state required", file=sys.stderr)
-        return 2
-    state = args[0]
-    soft = args[1] if len(args) > 1 else ""
-    pane = os.environ.get("TMUX_PANE", "")
-    if not pane:
+    if [[ -z $best_state ]]; then
+        tmux \
+            set -uw -t "$win_id" @agent_state \; \
+            set -uw -t "$win_id" @agent_status \; \
+            set -uw -t "$win_id" @agent_since \; \
+            set -uw -t "$win_id" @agent_dir \; \
+            set -w -t "$win_id" automatic-rename on 2>/dev/null || true
+        refresh_clients
         return 0
+    fi
 
-    if soft == "--soft":
-        cur = tmux("show", "-wqv", "-t", pane, "@agent_state").stdout.strip()
-        if cur == "monitor":
-            return 0
+    status="$(render_state "$best_state")" || return 0
+    local -a batch=(
+        set -w -t "$win_id" @agent_state "$best_state" ";"
+        set -w -t "$win_id" @agent_status "$status" ";"
+        set -w -t "$win_id" @agent_since "${best_since:-$(date +%s)}"
+    )
+    if [[ -n $best_dir ]]; then
+        batch+=( ";" set -w -t "$win_id" @agent_dir "$best_dir" )
+    else
+        batch+=( ";" set -uw -t "$win_id" @agent_dir )
+    fi
+    if [[ -n $rename_dir ]]; then
+        label="$(window_label "$rename_dir" || true)"
+        if [[ -n $label ]]; then
+            batch+=( ";" set -w -t "$win_id" automatic-rename off ";" rename-window -t "$win_id" "$label" )
+        fi
+    fi
+    tmux "${batch[@]}" 2>/dev/null || true
+    refresh_clients
+}
 
-    if state == "clear":
-        for opt in ("@agent_state", "@agent_status", "@agent_since", "@agent_dir"):
-            tmux("set", "-uw", "-t", pane, opt)
-        tmux("set", "-w", "-t", pane, "automatic-rename", "on")
-        refresh()
+cmd_state() {
+    local state="${1:-}" soft="${2:-}"
+    if [[ -z $state ]]; then
+        echo "state required" >&2
+        return 2
+    fi
+    local pane="${TMUX_PANE:-}"
+    [[ -n $pane ]] || return 0
+
+    if [[ $state == "agy-stop" ]]; then
+        local payload=""
+        if [[ ! -t 0 ]]; then
+            payload="$(cat 2>/dev/null || true)"
+        fi
+        if printf '%s' "$payload" | grep -qE '"terminationReason"[[:space:]]*:[[:space:]]*"ERROR"'; then
+            state="error"
+            soft=""
+        else
+            state="done"
+            soft="--soft"
+        fi
+    fi
+
+    if [[ $state != "clear" ]] && ! render_state "$state" >/dev/null; then
+        echo "unknown state: $state" >&2
+        return 2
+    fi
+
+    local info pane_pid win_id p_state w_state p_dir w_dir pane_path
+    info="$(tmux display-message -p -t "$pane" $'#{pane_pid}\x1f#{window_id}\x1f#{@pane_agent_state}\x1f#{@agent_state}\x1f#{@pane_agent_dir}\x1f#{@agent_dir}\x1f#{pane_current_path}\x1f_' 2>/dev/null)" || return 0
+    IFS=$'\x1f' read -r pane_pid win_id p_state w_state p_dir w_dir pane_path _ <<< "$info"
+    [[ -n $win_id ]] || return 0
+    pane_owns_self "$pane_pid" || return 0
+
+    local cur_state="${p_state:-$w_state}"
+    if [[ $soft == "--soft" && $cur_state == "monitor" ]]; then
         return 0
+    fi
 
-    status = render(state)
-    if status is None:
-        print(f"unknown state: {state}", file=sys.stderr)
-        return 2
-
-    tmux("set", "-w", "-t", pane, "@agent_state", state)
-    tmux("set", "-w", "-t", pane, "@agent_status", status)
-    tmux("set", "-w", "-t", pane, "@agent_since", str(int(time.time())))
-
-    agent_dir = tmux("show", "-wqv", "-t", pane, "@agent_dir").stdout.strip()
-    pane_path = tmux(
-        "display-message", "-p", "-t", pane, "#{pane_current_path}"
-    ).stdout.strip()
-    label = window_label(checkout(agent_dir, pane_path))
-    if label:
-        tmux("set", "-w", "-t", pane, "automatic-rename", "off")
-        tmux("rename-window", "-t", pane, label)
-    refresh()
-    return 0
-
-
-def cmd_worktree(args: list[str]) -> int:
-    if not args or not args[0]:
-        print("worktree path required", file=sys.stderr)
-        return 2
-    pane = os.environ.get("TMUX_PANE", "")
-    if not pane:
+    if [[ $state == "clear" ]]; then
+        tmux \
+            set -up -t "$pane" @pane_agent_state \; \
+            set -up -t "$pane" @pane_agent_since \; \
+            set -up -t "$pane" @pane_agent_dir 2>/dev/null || true
+        sync_window_aggregate "$win_id" ""
         return 0
-    raw = args[0]
-    if not os.path.isdir(raw):
-        print(f"no such directory: {raw}", file=sys.stderr)
-        return 2
-    directory = os.path.abspath(raw)
-    label = window_label(directory)
-    if not label:
-        print(f"not a git worktree: {directory}", file=sys.stderr)
-        return 2
+    fi
 
-    tmux("set", "-w", "-t", pane, "@agent_dir", directory)
-    tmux("set", "-w", "-t", pane, "automatic-rename", "off")
-    tmux("rename-window", "-t", pane, label)
-    refresh()
-    return 0
+    local now active_dir="${p_dir:-$w_dir}"
+    now="$(date +%s)"
+    tmux \
+        set -p -t "$pane" @pane_agent_state "$state" \; \
+        set -p -t "$pane" @pane_agent_since "$now" 2>/dev/null || true
 
+    if [[ -n $active_dir && -d $active_dir ]]; then
+        sync_window_aggregate "$win_id" "$active_dir"
+    else
+        # A deleted worktree hands the window name back to the pane's cwd.
+        if [[ -n $p_dir ]]; then
+            tmux set -up -t "$pane" @pane_agent_dir 2>/dev/null || true
+        fi
+        sync_window_aggregate "$win_id" "$pane_path"
+    fi
+}
 
-def cmd_seen(args: list[str]) -> int:
-    if not args or not args[0]:
-        print("window id required", file=sys.stderr)
+cmd_worktree() {
+    local raw="${1:-}"
+    if [[ -z $raw ]]; then
+        echo "worktree path required" >&2
         return 2
-    window = args[0]
-    if tmux("show", "-wqv", "-t", window, "@agent_state").stdout.strip() != "done":
+    fi
+    local pane="${TMUX_PANE:-}"
+    [[ -n $pane ]] || return 0
+    if [[ ! -d $raw ]]; then
+        echo "no such directory: $raw" >&2
+        return 2
+    fi
+    local dir label
+    dir="$(cd "$raw" && pwd -P)"
+    label="$(window_label "$dir" || true)"
+    if [[ -z $label ]]; then
+        echo "not a git worktree: $dir" >&2
+        return 2
+    fi
+
+    local info pane_pid win_id
+    info="$(tmux display-message -p -t "$pane" $'#{pane_pid}\x1f#{window_id}\x1f_' 2>/dev/null)" || return 0
+    IFS=$'\x1f' read -r pane_pid win_id _ <<< "$info"
+    [[ -n $win_id ]] || return 0
+    pane_owns_self "$pane_pid" || return 0
+
+    tmux \
+        set -p -t "$pane" @pane_agent_dir "$dir" \; \
+        set -w -t "$win_id" @agent_dir "$dir" \; \
+        set -w -t "$win_id" automatic-rename off \; \
+        rename-window -t "$win_id" "$label" 2>/dev/null || true
+    refresh_clients
+}
+
+cmd_seen() {
+    local win_id="${1:-}"
+    if [[ -z $win_id ]]; then
+        echo "window id required" >&2
+        return 2
+    fi
+    local cur
+    cur="$(tmux show -wqv -t "$win_id" @agent_state 2>/dev/null || true)"
+    [[ $cur == "done" ]] || return 0
+
+    local pid p_state updated=0
+    while IFS=$'\x1f' read -r pid p_state _; do
+        if [[ $p_state == "done" ]]; then
+            tmux set -p -t "$pid" @pane_agent_state idle 2>/dev/null || true
+            updated=1
+        fi
+    done < <(tmux list-panes -t "$win_id" -F $'#{pane_id}\x1f#{@pane_agent_state}\x1f_' 2>/dev/null || true)
+
+    if (( updated )); then
+        sync_window_aggregate "$win_id" ""
+    else
+        # Fallback when @agent_state was set directly at window scope (e.g. tests).
+        local idle_glyph
+        idle_glyph="$(render_state idle)"
+        tmux \
+            set -w -t "$win_id" @agent_state idle \; \
+            set -w -t "$win_id" @agent_status "$idle_glyph" 2>/dev/null || true
+        refresh_clients
+    fi
+}
+
+cmd_jump() {
+    local pane="${1:-}"
+    if [[ -z $pane ]]; then
+        echo "pane id required" >&2
+        return 2
+    fi
+    local info session_id cur_idx
+    info="$(tmux display-message -p -t "$pane" $'#{session_id}\x1f#{window_index}\x1f_' 2>/dev/null)" || return 0
+    IFS=$'\x1f' read -r session_id cur_idx _ <<< "$info"
+    [[ -n $session_id ]] || return 0
+    [[ $cur_idx =~ ^[0-9]+$ ]] || cur_idx=0
+
+    local first_wid="" next_wid="" idx wid state
+    while IFS=$'\x1f' read -r idx wid state _; do
+        case "$state" in
+            waiting|done|error)
+                [[ -z $first_wid ]] && first_wid="$wid"
+                if [[ -z $next_wid && $idx =~ ^[0-9]+$ ]] && (( idx > cur_idx )); then
+                    next_wid="$wid"
+                fi
+                ;;
+        esac
+    done < <(tmux list-windows -t "$session_id" -F $'#{window_index}\x1f#{window_id}\x1f#{@agent_state}\x1f_' 2>/dev/null || true)
+
+    local target="${next_wid:-$first_wid}"
+    if [[ -z $target ]]; then
+        tmux display-message -t "$pane" "no agent is waiting on you" 2>/dev/null || true
         return 0
-    tmux("set", "-w", "-t", window, "@agent_state", "idle")
-    tmux("set", "-w", "-t", window, "@agent_status", render("idle") or "")
-    refresh()
-    return 0
+    fi
+    tmux select-window -t "$target" 2>/dev/null || true
+}
 
-
-def cmd_jump(args: list[str]) -> int:
-    if not args or not args[0]:
-        print("pane id required", file=sys.stderr)
+cmd_menu() {
+    local pane="${1:-}"
+    if [[ -z $pane ]]; then
+        echo "pane id required" >&2
         return 2
-    pane = args[0]
-    session = tmux("display-message", "-p", "-t", pane, "#{session_name}").stdout.strip()
-    cur_str = tmux("display-message", "-p", "-t", pane, "#{window_index}").stdout.strip()
-    current = int(cur_str) if cur_str.isdigit() else 0
+    fi
+    local session_id
+    session_id="$(tmux display-message -p -t "$pane" '#{session_id}' 2>/dev/null)" || return 0
+    [[ -n $session_id ]] || return 0
 
-    windows: list[int] = []
-    out = tmux("list-windows", "-t", session, "-F", "#{window_index} #{@agent_state}").stdout
-    for line in out.splitlines():
-        parts = line.split(None, 1)
-        if len(parts) == 2 and parts[0].isdigit() and parts[1] in ATTENTION:
-            windows.append(int(parts[0]))
-
-    if not windows:
-        tmux("display-message", "-t", pane, "no agent is waiting on you")
-        return 0
-
-    target = next((idx for idx in windows if idx > current), windows[0])
-    tmux("select-window", "-t", f"{session}:{target}")
-    return 0
-
-
-def cmd_menu(args: list[str]) -> int:
-    if not args or not args[0]:
-        print("pane id required", file=sys.stderr)
-        return 2
-    pane = args[0]
-    session = tmux("display-message", "-p", "-t", pane, "#{session_name}").stdout.strip()
-    fmt = "#{window_index}\t#{window_name}\t#{@agent_state}\t#{@agent_since}\t#{@agent_dir}\t#{pane_current_path}"
-    lines = tmux("list-windows", "-t", session, "-F", fmt).stdout.splitlines()
-
-    items: list[str] = []
-    key_idx = 0
-    for line in lines:
-        parts = line.split("\t")
-        if len(parts) < 6:
-            continue
-        index, name, state, since, agent_dir, pane_path = parts[:6]
-        status = render(state)
-        if not status:
-            continue
-        directory = checkout(agent_dir, pane_path)
-        age = elapsed(since)
-        repo = repo_name(directory)
-        repo_prefix = f"{repo}/" if repo else ""
-        age_suffix = f"  {age}" if age else ""
-        key = MENU_KEYS[key_idx] if key_idx < len(MENU_KEYS) else ""
-        items.extend(
-            [
-                f"{status} {index}:{repo_prefix}{name}{age_suffix}",
-                key,
-                f"select-window -t {session}:{index}",
-            ]
+    local -a items=()
+    local key_idx=0
+    local idx wid name state since agent_dir pane_path status dir age repo repo_prefix age_suffix key
+    while IFS=$'\x1f' read -r idx wid name state since agent_dir pane_path _; do
+        status="$(render_state "$state" 2>/dev/null)" || continue
+        dir="$pane_path"
+        [[ -n $agent_dir && -d $agent_dir ]] && dir="$agent_dir"
+        age="$(elapsed "$since")"
+        repo="$(repo_name "$dir")"
+        repo_prefix="${repo:+$repo/}"
+        age_suffix="${age:+  $age}"
+        key=""
+        if (( key_idx < ${#MENU_KEYS} )); then
+            key="${MENU_KEYS:key_idx:1}"
+        fi
+        # Target window_id (@N) rather than session:index so session names with
+        # spaces, dots, or colons never break select-window argument parsing.
+        items+=(
+            "${status} ${idx}:${repo_prefix}${name}${age_suffix}"
+            "$key"
+            "select-window -t ${wid}"
         )
-        key_idx += 1
+        key_idx=$(( key_idx + 1 ))
+    done < <(tmux list-windows -t "$session_id" -F $'#{window_index}\x1f#{window_id}\x1f#{window_name}\x1f#{@agent_state}\x1f#{@agent_since}\x1f#{@agent_dir}\x1f#{pane_current_path}\x1f_' 2>/dev/null || true)
 
-    if not items:
-        tmux("display-message", "-t", pane, "no agent windows")
+    if (( ${#items[@]} == 0 )); then
+        tmux display-message -t "$pane" "no agent windows" 2>/dev/null || true
         return 0
+    fi
 
-    tmux("display-menu", "-t", pane, "-x", "C", "-y", "C", "-T", " agents ", *items)
-    return 0
+    tmux display-menu -t "$pane" -x C -y C -T " agents " "${items[@]}" 2>/dev/null || true
+}
 
-
-def main() -> int:
-    if not shutil.which("tmux"):
+main() {
+    local sub="${1:-}"
+    if [[ -z $sub || $sub == "-h" || $sub == "--help" ]]; then
+        printf '%s\n' "$USAGE"
         return 0
-    argv = sys.argv[1:]
-    if not argv or argv[0] in ("-h", "--help"):
-        print(USAGE)
-        return 0
-    sub, rest = argv[0], argv[1:]
-    dispatch = {
-        "state": cmd_state,
-        "worktree": cmd_worktree,
-        "seen": cmd_seen,
-        "jump": cmd_jump,
-        "menu": cmd_menu,
-    }
-    if sub not in dispatch:
-        print(f"error: unknown subcommand: {sub}", file=sys.stderr)
-        return 2
-    return dispatch[sub](rest)
+    fi
+    shift
+    # Fast-path exit before probing PATH when running outside tmux (e.g. Rex).
+    case "$sub" in
+        state|worktree)
+            if [[ -n ${1:-} && -z ${TMUX_PANE:-} ]]; then
+                return 0
+            fi
+            ;;
+    esac
+    command -v tmux >/dev/null 2>&1 || return 0
 
+    case "$sub" in
+        state)    cmd_state "$@" ;;
+        worktree) cmd_worktree "$@" ;;
+        seen)     cmd_seen "$@" ;;
+        jump)     cmd_jump "$@" ;;
+        menu)     cmd_menu "$@" ;;
+        *)
+            echo "error: unknown subcommand: $sub" >&2
+            return 2
+            ;;
+    esac
+}
 
-if __name__ == "__main__":
-    raise SystemExit(main())
-PY
+main "$@"

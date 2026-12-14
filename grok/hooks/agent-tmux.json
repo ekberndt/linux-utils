@@ -12,7 +12,12 @@
     ],
     "Notification": [
       {
+        "matcher": "permission_prompt",
         "hooks": [{ "type": "command", "command": "~/.agents/scripts/agent-tmux state waiting" }]
+      },
+      {
+        "matcher": "idle_prompt",
+        "hooks": [{ "type": "command", "command": "~/.agents/scripts/agent-tmux state waiting --soft" }]
       }
     ],
     "Stop": [

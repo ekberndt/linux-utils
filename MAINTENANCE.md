@@ -44,7 +44,7 @@ The code is the truth; fix the doc.
 | `macos/README.md` | `macos/install.sh`, `macos/brew.txt` |
 | `ducky/README.md`, `ducky/payloads/ubuntu-install.txt` | `scripts/resync` and the profile names |
 | `justfile` comments | `scripts/rgb`, installer targets |
-| glyph tables in `README.md` and `tmux/tmux.conf` | `GLYPHS` in `scripts/agent-tmux` |
+| glyph tables in `README.md` and `tmux/tmux.conf` | `GLYPH_*` / `render_state` in `scripts/agent-tmux` |
 | "Naming Sessions" in `skills/session/SKILL.md`, the session row in `herdr/README.md` | `sessionLabel` in `herdr/mods/agent-tree/tree.js` |
 
 - **Check:** also that every URL still resolves (`git grep -ohE 'https?://[^ )>"]+' | sort -u`).
@@ -75,7 +75,7 @@ against its current docs.
 | `codex/config.toml`, `.codex/config.toml` | `codex features list` (flags for stable or removed features), the config reference for renamed keys and new hook events |
 | `grok/config.toml`, `grok/hooks/agent-tmux.json` | `grok doctor`, `~/.grok/docs/user-guide/26-config-reference.md` (note: `[privacy]` is pager-only and warns in `grok inspect`), Grok's hook docs |
 | `agy/settings.json`, `agy/hooks.json` | Antigravity's settings and hook docs |
-| `scripts/statusline-worktree` | Claude's and Antigravity's status-line payload docs, for each field it reads |
+| `scripts/statusline-worktree` | Claude's, Antigravity's, and Grok's status-line payload docs, for each field it reads |
 | `skills/` frontmatter, `skills/land/scripts/next_check.py` | each CLI's skill docs and discovery dirs; `gh pr view --json` field values |
 | Model choice in "Starting other agents" (`agents/instructions.md`), agent commands in `skills/session/SKILL.md` | <https://arena.ai/leaderboard/code/pareto> still lists score, cost per task and effort, and the 50-point rule still picks a sensible model in each CLI; each CLI's model and effort flags and spawn-tool arguments (`--help`, `codex debug models`, `grok models`, `agy models` and what `invoke_subagent`'s `Model` values run, `opencode` once installed); Grok still installs to `~/.grok/bin` |
 | Subagent calls in `skills/adversarial/SKILL.md` | each CLI's subagent docs or tool schema, for a call that starts without the caller's conversation: Claude Code's `general-purpose` type and `fork`; Codex's `spawn_agent` `fork_turns` (`codex debug prompt-input hi`); Grok's `spawn_subagent` (`~/.grok/docs/user-guide/16-subagents.md`); OpenCode's `task` `task_id`; Antigravity's `define_subagent` `EnableWriteTools` and `invoke_subagent` fork and `Workspace` options |
@@ -111,9 +111,9 @@ hook wiring); ask the user before filling one.
   `.action == "read"` resources): OpenCode's `*` crosses `/`, so Claude's
   `dir/**` is `dir/*`, `**/*.ext` is `*.ext`, and `**/name` is both `name` and
   `*/name`. Each hook file reports every turn state
-  (`grep -oE 'agent-tmux state [a-z]+( --soft)?'`) except the gaps its CLI
-  has no event for: Codex `error` and soft `waiting`, Grok soft `waiting`,
-  Antigravity `error` and `clear`.
+  (`grep -oE 'agent-tmux state [a-z-]+( --soft)?'`) except the gaps its CLI
+  has no event for: Codex `error` and soft `waiting`, Antigravity `clear`
+  (Antigravity's `Stop` maps `terminationReason == "ERROR"` via `agy-stop`).
 - **Update:** change every file in the row, each in its CLI's own format.
 - **Verify:** `python3 tests/test_inject_config.py`,
   `bash tests/test_macos_install.sh`, `bash tests/test_agent_tmux.sh`,
@@ -249,7 +249,7 @@ hook wiring); ask the user before filling one.
   `rex --autostart=false ls --json`,
   `block ls -s <session> --json`, `block call -s <session_or_block> -b <block> process`
   (`last_exit`, `child.pid`, `child.cwd`, `ancestors[].pid`, `ancestors[].cwd`, `foreground.cwd`),
-  `block close -s <block> <block>`, and
+  `block close -s <block> <block>`, `block rename <block> <label>`, and
   `api call -s <block> session.new_block` (`flavor: "com.superlogical.terminal.shell"`,
   `options.shell: "none"`, `options.command`, `options.exit.on_completion`,
   `options.exit.quick_exit_threshold_ms`).

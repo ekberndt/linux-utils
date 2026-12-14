@@ -16,16 +16,6 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.agents/scripts/agent-tmux state busy; printf '{\"decision\":\"allow\"}\\n'",
-            "timeout": 5
-          }
-        ]
-      },
-      {
         "matcher": "ask_question",
         "hooks": [
           {
@@ -38,7 +28,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "*",
+        "matcher": "ask_question",
         "hooks": [
           {
             "type": "command",
@@ -51,7 +41,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "~/.agents/scripts/agent-tmux state done --soft; printf '{\"decision\":\"stop\"}\\n'",
+        "command": "~/.agents/scripts/agent-tmux state agy-stop; printf '{\"decision\":\"stop\"}\\n'",
         "timeout": 5
       }
     ]

@@ -154,12 +154,35 @@ def main() -> None:
         subprocess.run([hc, "label", terminal, f"agent_dir={worktree_dir}"], capture_output=True, check=False)
 
     # Rex terminal blocks have no custom label map; record the worktree keyed
-    # by block ID so cleanup keeps it while the block is live.
+    # by block ID so cleanup keeps it while the block is live, and label the
+    # block for its branch. Skip when running inside tmux: tmux tracks the pane
+    # in @pane_agent_dir, and tmux panes sit outside the Rex block's process
+    # ancestry so recording under $REX_BLOCK would make `cleanup --self` think
+    # another Rex block owns the worktree.
     rex_block = os.environ.get("REX_BLOCK")
-    if rex_block:
+    if rex_block and not os.environ.get("TMUX_PANE"):
         state_dir = Path.home() / ".agents" / "rex" / "agent-dirs"
         state_dir.mkdir(parents=True, exist_ok=True)
         (state_dir / rex_block.replace("/", "_")).write_text(f"{worktree_dir}\n")
+        rex_macos_dir = str(
+            Path.home()
+            / "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+        )
+        rex = (
+            shutil.which("rex")
+            or (os.environ.get("REX_BIN_DIR") and shutil.which("rex", path=os.environ["REX_BIN_DIR"]))
+            or shutil.which("rex", path=str(Path.home() / ".local" / "bin"))
+            or shutil.which("rex", path=rex_macos_dir)
+            or shutil.which("rex", path="/Applications/Rex.app/Contents/MacOS")
+            or shutil.which("rex", path="/opt/homebrew/bin")
+        )
+        if rex:
+            label = branch.split("/", 1)[1] if "/" in branch else branch
+            subprocess.run(
+                [rex, "--autostart=false", "block", "rename", rex_block, label],
+                capture_output=True,
+                check=False,
+            )
 
     if previous_branch:
         suffix = f" ({previous_sha})" if previous_sha else ""

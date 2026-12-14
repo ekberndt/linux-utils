@@ -82,20 +82,28 @@ def parse_worktrees(porcelain: str) -> list[tuple[str, str, bool]]:
 
 
 def tmux_folders() -> list[tuple[set[str], str]]:
-    """Each tmux pane's folder and each window's agent checkout, with the pids
-    of the panes' programs there."""
+    """Each tmux pane's folder and agent checkout, with the pids of the panes'
+    programs there."""
     if not shutil.which("tmux"):
         return []
-    fmt = "#{window_id}\t#{pane_pid}\t#{pane_current_path}\t#{@agent_dir}"
+    fmt = "#{window_id}\x1f#{pane_pid}\x1f#{pane_current_path}\x1f#{@pane_agent_dir}\x1f#{@agent_dir}\x1f_"
     res = subprocess.run(["tmux", "list-panes", "-a", "-F", fmt], text=True, capture_output=True, check=False)
-    panes = [line.split("\t") for line in res.stdout.splitlines()]
-    # @agent_dir is set on the window, so it is every one of its panes'.
+    panes = [line.split("\x1f")[:5] for line in res.stdout.splitlines() if line]
     window_pids: dict[str, set[str]] = {}
-    for window, pid, _, _ in panes:
+    windows_with_pane_dir: set[str] = set()
+    for window, pid, _, pane_dir, _ in panes:
         window_pids.setdefault(window, set()).add(pid)
-    return [({pid}, path) for _, pid, path, _ in panes if path] + [
-        (window_pids[window], agent_dir) for window, _, _, agent_dir in panes if agent_dir
-    ]
+        if pane_dir:
+            windows_with_pane_dir.add(window)
+    folders: list[tuple[set[str], str]] = []
+    for window, pid, path, pane_dir, win_dir in panes:
+        if path:
+            folders.append(({pid}, path))
+        if pane_dir:
+            folders.append(({pid}, pane_dir))
+        elif win_dir and window not in windows_with_pane_dir:
+            folders.append((window_pids[window], win_dir))
+    return folders
 
 
 def herdr_folders() -> list[tuple[set[str], str]]:

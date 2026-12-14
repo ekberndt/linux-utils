@@ -14,7 +14,7 @@
   },
   "title": {
     "type": "command",
-    "command": "python3 -c 'import json,sys; print(json.load(sys.stdin).get(\"conversation_title\") or \"Antigravity\")'"
+    "command": "jq -r '(.conversation_title | select(type == \"string\" and length > 0)) // \"Antigravity\"'"
   },
   "toolPermission": "always-proceed",
   "usageIndicators": [

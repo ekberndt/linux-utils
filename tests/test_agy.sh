@@ -86,8 +86,8 @@ assert_contains "injects queuedMessages setting" \
     "$settings" '"queuedMessages": "queue"'
 assert_contains "injects statusLine command" \
     "$settings" '"command": "~/.agents/scripts/statusline-worktree"'
-assert_contains "injects window title command" \
-    "$settings" 'conversation_title'
+assert_contains "injects window title jq command" \
+    "$settings" 'jq -r'
 assert_contains "enables context usage indicator" \
     "$settings" $'"usageIndicators": [\n    "context"\n  ]'
 assert_contains "injects low verbosity default" \
@@ -98,6 +98,10 @@ assert_contains "injects agent-tmux hook" \
     "$hooks" '"agent-tmux"'
 assert_contains "maps ask_question to waiting state" \
     "$hooks" '"matcher": "ask_question"'
+assert_not_contains "does not attach wildcard PreToolUse/PostToolUse hooks" \
+    "$hooks" '"matcher": "*"'
+assert_contains "routes Stop through agy-stop error handler" \
+    "$hooks" 'agent-tmux state agy-stop'
 assert_eq "links global Antigravity skills" \
     "$(readlink "$tmp/home/.gemini/config/skills/pr")" "$ROOT/skills/pr"
 assert_eq "links global Antigravity rules" \
