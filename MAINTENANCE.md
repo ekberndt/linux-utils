@@ -72,7 +72,7 @@ against its current docs.
 | --- | --- |
 | `claude/settings.json` + `agents/permissions.json` | its `$schema`, hooks and settings docs (the allow list's tool names); `claude doctor`; rules auto mode refuses (`/auto-mode-setup` drops them from the live file only, so diff the live `permissions` with `agents/permissions.json`) |
 | `opencode/config.jsonc`, synced alone | OpenCode's `$schema` (it rejects unknown keys) and permissions docs: action names, wildcards, how `read` paths and `shell` commands match, last match wins. A matching change redoes the read-rule translation below. |
-| `codex/config.toml`, `.codex/config.toml` | `codex features list` (flags for stable or removed features), the config reference for renamed keys and new hook events |
+| `codex/config.toml`, `.codex/config.toml` | [Codex config reference](https://developers.openai.com/codex/config-reference/) for renamed keys, `codex features list` for flag maturity, `codex debug models` for model and effort support, and the [hook events](https://developers.openai.com/codex/hooks/) for turn states |
 | `grok/config.toml`, `grok/hooks/agent-tmux.json` | `grok doctor`, `~/.grok/docs/user-guide/26-config-reference.md` (note: `[privacy]` is pager-only and warns in `grok inspect`), Grok's hook docs |
 | `agy/settings.json`, `agy/hooks.json` | Antigravity's settings and hook docs |
 | `scripts/statusline-worktree` | Claude's, Antigravity's, and Grok's status-line payload docs, for each field it reads |
@@ -427,10 +427,14 @@ when it needs sudo.
   dropped or renamed lingers in the live file: read the source's history
   (`git log -p -- codex/config.toml`) against it.
 - **Update:** the user's `resync config` relinks; delete dropped keys from the
-  live files.
+  live files. In `~/.codex/config.toml`, remove the old `max_threads` entry
+  from `[agents]` and keep the synced `max_concurrent_threads_per_session`.
+  Codex treats them as one field; with both present, saving a default model
+  fails even though the two keys are valid TOML.
 - **Verify:** `bash installers/config/install.sh --dry-run`, which needs no
   sudo, finds everything already linked and merged; each CLI starts without
-  config warnings.
+  config warnings. Run `codex app-server --strict-config --print-startup-config`
+  in the affected project: it must exit successfully with the merged settings.
 
 ### Shell
 
