@@ -24,21 +24,27 @@ global() {
 }
 
 dry_run="$(sync_git DRY_RUN=true)"
+assert_contains "dry run reports default branch" "$dry_run" "would set git init.defaultBranch = main"
 assert_contains "dry run reports the identity" "$dry_run" "would set git user.name = Ada Lovelace"
 assert_eq "dry run leaves ~/.gitconfig alone" "$([[ -e "$tmp/home/.gitconfig" ]] && echo exists)" ""
 
 sync_git >/dev/null
+assert_eq "sets global init.defaultBranch" "$(global init.defaultBranch)" "main"
 assert_eq "sets global user.name" "$(global user.name)" "Ada Lovelace"
 assert_eq "sets global user.email" "$(global user.email)" "1+ada@users.noreply.github.com"
 
 before="$(< "$tmp/home/.gitconfig")"
-assert_contains "second sync is a no-op" "$(sync_git)" "git user.email already"
+second="$(sync_git)"
+assert_contains "second sync keeps default branch" "$second" "git init.defaultBranch already main"
+assert_contains "second sync keeps identity" "$second" "git user.email already"
 assert_eq "second sync leaves ~/.gitconfig unchanged" "$(< "$tmp/home/.gitconfig")" "$before"
 
 rm "$tmp/home/.gitconfig"
 missing="$(sync_git LINUX_UTILS_ENV="$tmp/missing")"
 assert_eq "missing .env exits cleanly" "$?" "0"
 assert_contains "missing .env says how to fix it" "$missing" "copy .env.example"
-assert_eq "missing .env sets nothing" "$([[ -e "$tmp/home/.gitconfig" ]] && echo exists)" ""
+assert_eq "missing .env still sets init.defaultBranch" "$(global init.defaultBranch)" "main"
+assert_eq "missing .env skips user.name" "$(global user.name || true)" ""
+assert_eq "missing .env skips user.email" "$(global user.email || true)" ""
 
 test_result

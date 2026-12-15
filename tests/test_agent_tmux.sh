@@ -27,7 +27,9 @@ git -C "$repo" init -q -b feat/window-naming-probe
 git -C "$repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m probe
 
 tmux -L "$socket" kill-server 2>/dev/null || true
-tmux -L "$socket" -f /dev/null new-session -d -s t -c "$repo" -x 80 -y 24
+# Start the server in $repo so pane_current_path never observes the caller's
+# checkout in the window between fork() and the pane shell's chdir().
+(cd "$repo" && tmux -L "$socket" -f /dev/null new-session -d -s t -c "$repo" -x 80 -y 24)
 trap 'tmux -L "$socket" kill-server 2>/dev/null || true; rm -rf -- "$repo" "$worktree" "$test_home"' EXIT
 
 if tmux -L "$socket" source-file "$ROOT/tmux/tmux.conf" 2>/dev/null; then
