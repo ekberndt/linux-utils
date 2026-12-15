@@ -43,7 +43,7 @@ Files rewritten by agents at runtime are merged via [`scripts/inject-config`](sc
 | [`.bash_aliases`](.bash_aliases) | `~/.bash_aliases` | symlink |
 | [`installers/config/editor.conf`](installers/config/editor.conf) | `~/.config/environment.d/editor.conf` | symlink |
 | [`scripts/resync`](scripts/resync) | `~/.local/bin/resync` (on PATH via `~/.bash_aliases`, or a line in `~/.zshrc` for zsh users) | symlink |
-| `.env` (copy [`.env.example`](.env.example)) | `user.name`, `user.email` in `~/.gitconfig` | `git config --global` |
+| [`installers/config/git.sh`](installers/config/git.sh) + `.env` (copy [`.env.example`](.env.example)) | `init.defaultBranch`, `user.name`, `user.email` in `~/.gitconfig` | `git config --global` |
 | [`ssh/config`](ssh/config) | `~/.ssh/config` | SSH config merge |
 | [`installers/config/ssh-agent.conf`](installers/config/ssh-agent.conf) | `~/.config/environment.d/ssh-agent.conf` (Linux) | symlink |
 | [`installers/config/ssh-agent.service`](installers/config/ssh-agent.service) | `~/.config/systemd/user/ssh-agent.service` (Linux, masks `gpg-agent-ssh.socket`) | copied + enabled |
