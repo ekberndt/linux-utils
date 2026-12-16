@@ -181,6 +181,12 @@ output="$(installer config)"
 assert_eq "config skips Homebrew" "$(< "$BREW_LOG")" ""
 assert_contains "config keeps AeroSpace config" "$(config_log)" "already current: $tmp/home/.aerospace.toml"
 assert_contains "config keeps skill link" "$(config_log)" "already linked: $tmp/home/.claude/skills/pr"
+codex_agent_keys="$(awk -F '[[:space:]]*=' '
+    /^\[/ { agents = ($0 == "[agents]") }
+    agents && NF > 1 { print $1 }
+' "$tmp/home/.codex/config.toml")"
+assert_contains "sync installs the canonical Codex agent limit" "$codex_agent_keys" "max_concurrent_threads_per_session"
+assert_not_contains "sync does not restore the obsolete Codex agent limit" "$codex_agent_keys" "max_threads"
 assert_contains "a converged config sync reads as one current step" "$output" "Tracked config"
 assert_contains "a converged config sync is already current" "$output" "already current"
 
