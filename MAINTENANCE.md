@@ -119,6 +119,15 @@ hook wiring); ask the user before filling one.
   `bash tests/test_macos_install.sh`, `bash tests/test_agent_tmux.sh`,
   `bash tests/test_agy.sh`.
 
+### Hunk review skill
+
+- **Where:** `skills/hunk-review/SKILL.md` and `skills/hunk-review/LICENSE`.
+- **Check:** compare with [Hunk's skill pointer](https://github.com/modem-dev/hunk/blob/main/.agents/skills/hunk-review/SKILL.md)
+  and [license](https://github.com/modem-dev/hunk/blob/main/LICENSE).
+- **Update:** keep the install URL in angle brackets for markdownlint. The full
+  instructions come from the installed CLI, not the repo.
+- **Verify:** `hunk skill show hunk-review` prints the review instructions.
+
 ### OpenRGB AppImage pin
 
 - **Where:** `OPENRGB_VERSION`, `OPENRGB_COMMIT`, `OPENRGB_RELEASE_URL` and the
