@@ -246,7 +246,7 @@ hook wiring); ask the user before filling one.
 
 ### rex contract
 
-- **Where:** `installers/rex/install.sh`, `skills/land/scripts/close_terminal.sh`,
+- **Where:** `installers/rex/install.sh`, `skills/land/scripts/{close_terminal.sh,find_codex_rex_block.py}`,
   `skills/cleanup/scripts/cleanup_worktrees.sh`,
   `skills/worktree/scripts/start_feature_worktree.sh`, `.bash_aliases`
   (`*/rex/agent/*` per-terminal SSH agent socket path), and the stub `rex` in
@@ -258,6 +258,9 @@ hook wiring); ask the user before filling one.
   `rex --autostart=false ls --json`,
   `block ls -s <session> --json`, `block call -s <session_or_block> -b <block> process`
   (`last_exit`, `child.pid`, `child.cwd`, `ancestors[].pid`, `ancestors[].cwd`, `foreground.cwd`),
+  and, for a Codex `app-server --managed-daemon`, `block ls --all --quiet --short=false`,
+  `foreground.name` and `foreground.pid`, and the `format` method's
+  `area.from.tag = "active"` and `content` result. Closing uses
   `block close -s <block> <block>`, `block rename <block> <label>`, and
   `api call -s <block> session.new_block` (`flavor: "com.superlogical.terminal.shell"`,
   `options.shell: "none"`, `options.command`, `options.exit.on_completion`,

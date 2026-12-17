@@ -15,6 +15,14 @@ tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 
+# End the simulated process tree here, even when the suite itself runs under
+# a real Codex daemon. All PIDs up to and including this test remain real.
+cat > "$tmp/bin/ps" <<EOF
+#!/bin/bash
+if [[ "\$*" == "-o ppid= -p $$" ]]; then echo 1; else exec "$(command -v ps)" "\$@"; fi
+EOF
+chmod +x "$tmp/bin/ps"
+
 # Resolve near/far/none to a pid when the stub is asked, after the parent that
 # "near" names has written its pid.
 cat > "$tmp/pid_of" <<EOF
@@ -49,8 +57,24 @@ pwd >/dev/null 2>&1 || { echo "rex: getcwd failed" >&2; exit 1; }
 echo "rex \$*" >> "$tmp/log"
 [[ "\${1:-}" == --autostart=false ]] && shift
 case "\${1:-} \${2:-}" in
+    "block ls")
+        [[ "\$*" == "block ls --all --quiet --short=false" ]] || exit 1
+        cat "$tmp/screens/blocks"
+        ;;
     "block call")
-        if [[ -e "$tmp/rex_fail" ]]; then
+        if [[ -d "$tmp/screens" ]]; then
+            case "\$7" in
+                process) cat "$tmp/screens/\$6.process" ;;
+                format)
+                    [[ "\$8" == *'"tag":"active"'* ]] || exit 1
+                    if [[ -f "$tmp/screens/\$6.next-process" ]]; then
+                        mv "$tmp/screens/\$6.next-process" "$tmp/screens/\$6.process"
+                    fi
+                    cat "$tmp/screens/\$6.format"
+                    ;;
+            esac
+            exit
+        elif [[ -e "$tmp/rex_fail" ]]; then
             echo "server unreachable" >&2
             exit 1
         elif [[ -e "$tmp/rex_ancestor_only" ]]; then
@@ -225,5 +249,54 @@ rm -f "$tmp/rex_fail"
 out="$(env -i HOME="$tmp" PATH="$tmp/bin:$PATH" SSH_CONNECTION="10.0.0.1 12345 10.0.0.2 22" bash "$close" 2>&1)"
 assert_eq "a plain SSH session fails cleanly without closing anything" "$?" "1"
 assert_contains "it names plain SSH in the diagnostic" "$out" "plain SSH session"
+
+# The shared server lives under a different terminal from the TUI. Invoke a
+# shell named codex with the daemon's argv, leaving this test (the tmux PID)
+# above it. Closing must never fall through to the daemon's tmux pane.
+cat > "$tmp/app-server" <<'EOF'
+shift # --managed-daemon
+bash "$CLOSE_SCRIPT" "$@"
+exit $?
+EOF
+close_from_daemon() (
+    cd "$tmp" || exit 1
+    : > "$tmp/log"
+    env -i HOME="$tmp" PATH="$tmp/bin:$PATH" CLOSE_SCRIPT="$close" CODEX_THREAD_ID=thread-1 \
+        TMUX_PANE=%7 HC_TERMINAL_ID=t9 REX_BLOCK=block:stale \
+        "$tmp/codex/codex" app-server --managed-daemon "$@" 2>&1
+)
+mkdir "$tmp/screens"
+printf '%s\n' block:stale block:ours block:shell > "$tmp/screens/blocks"
+echo '{"foreground":{"name":"codex","pid":123}}' > "$tmp/screens/block:ours.process"
+echo '{"foreground":{"name":"codex","pid":124}}' > "$tmp/screens/block:stale.process"
+echo '{"foreground":{"name":"bash","pid":125}}' > "$tmp/screens/block:shell.process"
+echo '{"content":""}' > "$tmp/screens/block:stale.format"
+echo far > "$tmp/tmux_is"
+out="$(close_from_daemon)"
+assert_eq "a detached Codex asks for a live Rex marker" "$?" "2"
+marker="${out##*Rex close marker: }"
+assert_contains "the marker identifies this close attempt" "$marker" "rex-land-"
+assert_not_contains "the daemon's launch pane survives" "$(< "$tmp/log")" "kill-pane"
+printf '{"content":"Closing %s"}\n' "$marker" > "$tmp/screens/block:shell.format"
+echo '{"content":"another Codex session"}' > "$tmp/screens/block:ours.format"
+out="$(close_from_daemon --rex-marker "$marker")"
+assert_eq "a marker outside a foreground Codex screen does not count" "$?" "1"
+assert_not_contains "no match closes nothing" "$(< "$tmp/log")" "block close"
+printf '{"content":"Closing %s"}\n' "$marker" > "$tmp/screens/block:ours.format"
+close_from_daemon --rex-marker "$marker" >/dev/null
+assert_eq "the daemon closes a uniquely identified Rex TUI" "$?" "0"
+assert_contains "the selected block, not the inherited block, closes" "$(< "$tmp/log")" "block close -s block:ours block:ours"
+assert_not_contains "the inherited Rex block survives" "$(< "$tmp/log")" "block close -s block:stale"
+assert_contains "Codex archives only after that block closes" \
+    "$(sed -n '/^rex --autostart=false block close /,$p' "$tmp/log")" "codex archive thread-1"
+cp "$tmp/screens/block:ours.format" "$tmp/screens/block:stale.format"
+out="$(close_from_daemon --rex-marker "$marker")"
+assert_eq "two Codex clients showing the same marker are ambiguous" "$?" "1"
+assert_not_contains "neither mirrored client is closed" "$(< "$tmp/log")" "block close"
+echo '{"content":""}' > "$tmp/screens/block:stale.format"
+echo '{"foreground":{"name":"codex","pid":456}}' > "$tmp/screens/block:ours.next-process"
+out="$(close_from_daemon --rex-marker "$marker")"
+assert_eq "a replacement Codex process does not own the old screen" "$?" "1"
+assert_not_contains "the replacement client survives" "$(< "$tmp/log")" "block close"
 
 test_result
