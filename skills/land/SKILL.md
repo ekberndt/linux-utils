@@ -286,14 +286,14 @@ SKILLS="${AGENTS_CONFIG_DIR:-$HOME/.agents}/skills"
 if [[ "$CLOSE" == true ]]; then
   bash "$SKILLS/cleanup/scripts/cleanup_worktrees.sh" --self
   # The checkout is gone, so the session has nothing left to work on.
-  [[ -d "$TOP" ]] || bash "$SKILLS/land/scripts/close_terminal.sh"
+  [[ -d "$TOP" ]] || (cd "$HOME" && bash "$SKILLS/land/scripts/close_terminal.sh")
 else
   bash "$SKILLS/cleanup/scripts/cleanup_worktrees.sh"
 fi
 ```
 
-- Run it as one command, and as the session's last: once the worktree is
-  gone, no later command can start in it.
+- Run it as one command. Once the worktree is gone, no later command can
+  start in it; use an existing working directory for the Rex retry below.
 - Pass `--self` only when the PR's head branch is checked out where you are
   standing (for a linked worktree created after launch, `cd` into it first so
   `TOP` names that worktree rather than the primary checkout). Landing a PR
@@ -327,10 +327,15 @@ bash "${AGENTS_CONFIG_DIR:-$HOME/.agents}/skills/land/scripts/close_terminal.sh"
   `HC_TERMINAL_ID`, or `REX_BLOCK` inherited from elsewhere never closes
   someone else's. Outside all three it says so and closes nothing; end with the
   report.
-- Under Codex it also archives the session, as `/archive` does, once the agent
-  has ended: Codex refuses to archive a thread during its own turn. Codex
-  started without `--no-daemon` runs its commands outside its terminal, so
-  nothing is closed or archived; end with the report.
+- Under Codex it also archives the session, as `/archive` does, once the turn
+  ends. A shared Codex daemon runs outside the TUI's terminal. If the helper
+  exits 2 with `Rex close marker: TOKEN`, **post that token in a short visible
+  commentary message** (not just a tool call). Immediately retry from an
+  existing working directory such as the primary checkout:
+  `bash "${AGENTS_CONFIG_DIR:-$HOME/.agents}/skills/land/scripts/close_terminal.sh" --rex-marker TOKEN`.
+  No user input is needed. Only one foreground Codex block showing that fresh
+  marker on its live screen may close. If none or several match, report that
+  and leave them open; never substitute a focused block, title, or path.
 
 ## Report (each cycle + final)
 

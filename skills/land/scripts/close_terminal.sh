@@ -11,6 +11,12 @@ set -euo pipefail
 # archive a thread during its own turn, so the helper that ends the agent
 # archives it afterwards, from outside the agent's process tree.
 
+if [[ $# != 0 && ( $# != 2 || $1 != --rex-marker ) ]]; then
+    echo "usage: close_terminal.sh [--rex-marker TOKEN]" >&2
+    exit 1
+fi
+skill_scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # cleanup_worktrees.sh --self deletes the caller's worktree before invoking us,
 # leaving cwd unlinked; move out so rex/hc/tmux never fail on getcwd().
 cd "${HOME:-/}" 2>/dev/null || cd /
@@ -102,7 +108,7 @@ print(json.dumps({
     },
 }))
 ' "$rex_bin" "$REX_BLOCK" "$retry"'
-        "$1" --autostart=false block close -s "$2" "$2" >/dev/null
+        "$1" --autostart=false block close -s "$2" "$2" >/dev/null || exit 1
         '"$archive")"
     "$rex_bin" --autostart=false api call -s "$REX_BLOCK" session.new_block "$req" >/dev/null
 }
@@ -115,17 +121,34 @@ while [[ -n "$pid" && "$pid" -gt 1 ]]; do
     comm="$(ps -o comm= -p "$pid" 2>/dev/null || true)"
     comm="${comm#"${comm%%[![:space:]]*}"}"
     comm="${comm%"${comm##*[![:space:]]}"}"
-    if [[ "${comm##*/}" == codex && -n "${CODEX_THREAD_ID:-}" ]] && codex_bin="$(command -v codex)"; then
-        archive="retry $(printf %q "$codex_bin") archive $(printf %q "$CODEX_THREAD_ID")"
+    if [[ "${comm##*/}" == codex ]]; then
+        if [[ -n "${CODEX_THREAD_ID:-}" ]] && codex_bin="$(command -v codex)"; then
+            archive="retry $(printf %q "$codex_bin") archive $(printf %q "$CODEX_THREAD_ID")"
+        fi
+        # The shared server can inherit a terminal from the client that first
+        # launched it. Neither that terminal nor anything above it is ours.
+        args="$(ps -ww -o args= -p "$pid" 2>/dev/null || true)"
+        if [[ "$args" == "$comm app-server "* || "$args" =~ ^([^[:space:]]*/)?codex[[:space:]]app-server[[:space:]] ]] &&
+           [[ "$args " == *" --managed-daemon "* ]]; then
+            if [[ -n "$archive" ]] && command -v rex >/dev/null; then
+                REX_BLOCK="$(python3 "$skill_scripts/find_codex_rex_block.py" "${@:2}")" || exit $?
+                close_rex_block
+                exit 0
+            fi
+            break
+        fi
     fi
-    if [[ "$pid" == "$tmux_pid" ]]; then
-        exec tmux run-shell -b "$retry; tmux kill-pane -t $(printf %q "$TMUX_PANE"); $archive"
-    elif [[ "$pid" == "$herdr_pid" ]]; then
-        close_herdr_terminal
-        exit 0
-    elif [[ -n "$rex_pids" && "$rex_pids" == *$'\n'"$pid"$'\n'* ]]; then
-        close_rex_block
-        exit 0
+    # A marker retry must never fall back to closing a different terminal.
+    if [[ $# == 0 ]]; then
+        if [[ "$pid" == "$tmux_pid" ]]; then
+            exec tmux run-shell -b "$retry; tmux kill-pane -t $(printf %q "$TMUX_PANE"); $archive"
+        elif [[ "$pid" == "$herdr_pid" ]]; then
+            close_herdr_terminal
+            exit 0
+        elif [[ -n "$rex_pids" && "$rex_pids" == *$'\n'"$pid"$'\n'* ]]; then
+            close_rex_block
+            exit 0
+        fi
     fi
     pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
 done
