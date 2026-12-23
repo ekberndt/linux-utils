@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Run from a terminal on the Ubuntu workstation being provisioned.
+set -euo pipefail
+
+die() { echo "$*" >&2; exit 1; }
+
+[[ -t 0 && -t 1 ]] || die "Open a terminal on the workstation to run setup."
+[[ "$(lsb_release -is)" == Ubuntu ]] || die "This setup requires Ubuntu."
+
+read -r -p "Workstation username (will have sudo access): " username
+[[ "$username" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "Invalid local username."
+existing=$(getent passwd "$username") || existing=
+if [[ -n "$existing" ]]; then
+    [[ "$existing" == "$(getent -s files passwd "$username")" ]] || die "Choose a local account."
+    uid=$(id -u "$username")
+    awk -v uid="$uid" '$1 == "UID_MIN" {min=$2} $1 == "UID_MAX" {max=$2}
+        END {exit !(min > 0 && uid >= min && uid <= max)}' /etc/login.defs ||
+        die "Choose a regular user account."
+    echo "Using existing account $username with its current password."
+else
+    read -r -p "Full name (optional): " full_name
+fi
+
+read -r -e -p "SSH public key file (absolute path, Enter to skip): " key_file
+key=
+fingerprint=
+if [[ -n "$key_file" ]]; then
+    [[ -f "$key_file" && -r "$key_file" ]] || die "Cannot read $key_file."
+    key=$(<"$key_file")
+    key=${key%$'\r'}
+    [[ "$key" != *$'\n'* && "$key" =~ ^(ssh-|ecdsa-|sk-)[^[:space:]]+[[:blank:]] ]] ||
+        die "Select a file containing one OpenSSH public key."
+    details=$(ssh-keygen -E sha256 -lf - <<< "$key") || die "Invalid SSH public key."
+    read -r _ fingerprint _ <<< "$details"
+    echo "SSH key for $username: $details"
+fi
+read -r -p "Set up $username as a workstation administrator on $(hostname)? [y/N] " answer
+[[ "$answer" == [yY] ]] || exit 0
+
+sudo -v
+if [[ -z "$existing" ]]; then
+    sudo useradd --create-home --shell /bin/bash --comment "$full_name" "$username"
+    sudo passwd "$username" || die "Set the password with sudo passwd $username, then run setup again."
+fi
+status=$(sudo passwd -S "$username")
+read -r _ password_state _ <<< "$status"
+[[ "$password_state" == P ]] || die "Set a password with sudo passwd $username before continuing."
+sudo usermod -aG sudo "$username"
+
+if ! command -v git >/dev/null; then
+    sudo apt-get update
+    sudo apt-get install -y git
+fi
+
+# The technician can read the USB. The target user owns all home-directory writes.
+# shellcheck disable=SC2016
+sudo -H -u "$username" -- bash -c '
+set -euo pipefail
+cd "$HOME"
+if [[ -n "$1" ]]; then
+    install -d -m 0700 .ssh
+    (
+        umask 077
+        exec 3>>.ssh/authorized_keys
+        flock -x 3
+        chmod 0600 .ssh/authorized_keys
+        # Match the key material even if the existing entry has options or a different comment.
+        if ! ssh-keygen -E sha256 -lf .ssh/authorized_keys 2>/dev/null |
+            cut -d " " -f2 | grep -Fx -- "$2" >/dev/null; then
+            if [[ -s .ssh/authorized_keys && -n "$(tail -c 1 .ssh/authorized_keys)" ]]; then
+                printf "\n" >&3
+            fi
+            printf "%s\n" "$1" >&3
+        fi
+    )
+fi
+
+repo=https://github.com/ekberndt/linux-utils.git
+dest="$HOME/src/linux-utils"
+if [[ ! -e "$dest" ]]; then
+    mkdir -p "$HOME/src"
+    git clone --branch main "$repo" "$dest"
+elif [[ ! -d "$dest/.git" || "$(git -C "$dest" remote get-url origin)" != "$repo" ]]; then
+    echo "Expected a checkout of $repo at $dest." >&2
+    exit 1
+fi
+exec bash "$dest/scripts/resync" workstation
+' setup-workstation "$key" "$fingerprint"
