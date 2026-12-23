@@ -21,7 +21,19 @@ max_depth = 1
 
 [tui]
 collapse_turn_details = true
-status_line = ["project-name", "git-branch", "current-dir", "thread-title", "branch-changes", "model-with-reasoning"]
+status_line = [
+    "project-name",
+    "git-branch",
+    "current-dir",
+    "thread-title",
+    "branch-changes",
+    "model-with-reasoning",
+    "context-used",
+    "used-tokens",
+    "total-input-tokens",
+    "total-output-tokens",
+]
+status_line_use_colors = true
 
 [tui.keymap.composer]
 queue = "enter"
