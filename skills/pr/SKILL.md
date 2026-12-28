@@ -1,11 +1,15 @@
 ---
 name: pr
-description: Rebase current branch onto main, resolve conflicts where mechanical, run the repo's own lint and tests, fix what fails, and open a PR via gh CLI. Use when the user says "/pr", "open a PR", "send this for review", or asks to sync-and-submit the current branch. Refuses to run on main/master. Requires gh CLI authenticated and a clean working tree.
+description: Rebase the branch the user means onto main, resolve conflicts where mechanical, run the repo's own lint and tests, fix what fails, and open a PR via gh CLI. Use when the user says "/pr", "open a PR", "send this for review", or asks to sync-and-submit a branch. Refuses to run on main/master. Requires gh CLI authenticated and a clean working tree.
 ---
 
 # /pr — rebase, fix, and open a PR
 
-## 1. Preconditions
+## 1. Target and preconditions
+
+Work out which branch the user means before touching git. A branch, worktree, or PR they name wins. Otherwise it is the work this conversation did and has not opened a PR for, in whatever repo and worktree that lives; `git worktree list` in each repo you edited shows where. The directory the session started in is only the fallback, for when the conversation points nowhere: another agent's branch may be checked out there.
+
+Say which branch you picked, `cd` into its worktree, and run every step below there. Several branches: do each in turn. Ask only when two readings are equally likely.
 
 Stop on first failure:
 

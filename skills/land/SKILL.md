@@ -1,12 +1,13 @@
 ---
 name: land
 description: >
-  Land the current branch, or a stack of PRs: open the PR if there is none,
-  fix red CI, resolve conflicts, answer review threads, keep the body
-  template-shaped, approve, enable auto-merge with squash and re-enqueue until
-  GitHub merges it, then, unless the session still has something open, retire
-  the worktree and its local branch and close the agent's terminal (tmux pane,
-  Herdr tab, or Rex block, archiving a Codex session). With nothing left to land, it only
+  Land the branch or branches the user means, worked out from the
+  conversation, or a stack of PRs: open the PR if there is none, fix red CI,
+  resolve conflicts, answer review threads, keep the body template-shaped,
+  approve, enable auto-merge with squash and re-enqueue until GitHub merges
+  it, then, unless the session still has something open, retire the worktree
+  and its local branch and close the agent's terminal (tmux pane, Herdr tab,
+  or Rex block, archiving a Codex session). With nothing left to land, it only
   closes the session. Use when the user says "/land", "land this", "ship
   this", "merge this PR", "babysit this PR", or "watch this PR until it
   merges".
@@ -59,13 +60,21 @@ gh auth status
 gh pr view --json number,url,title,state,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,baseRefName,headRefName,body,autoMergeRequest
 ```
 
-Default: current branch. Else PR#/URL/branch. No PR → **Open PR**. A stack →
-every PR in it, bottom-up.
+Pick the target before running these. A PR#, URL, branch, or worktree the user
+names wins. Otherwise it is every piece of work this conversation finished and
+has not landed, in whatever repo and worktree it lives; `git worktree list` in
+each repo you edited shows where. The directory the session started in is only
+the fallback, for when the conversation points nowhere: landing merges, and
+another agent's branch may be checked out there.
 
-Nothing to land → **Close the session**. That is no PR named, the default
-branch checked out, and no uncommitted change of this session's: an earlier
-`/land` already merged its work and retired the worktree, or the session never
-changed anything.
+Say which branches you picked, then run every command for one from its own
+worktree. Ask only when two readings are equally likely. No PR → **Open PR**.
+A stack → every PR in it, bottom-up. Unrelated branches → each on its own, side
+by side, then **Clean up** once per worktree.
+
+Nothing to land → **Close the session**. That is no PR named and no unlanded
+change of this session's in any repo: an earlier `/land` already merged its
+work and retired the worktree, or the session never changed anything.
 
 ## Open PR
 
