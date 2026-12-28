@@ -232,6 +232,54 @@ def rex_folders(dry_run: bool = False) -> list[tuple[set[str], str]]:
     return folders
 
 
+def working_folders() -> dict[str, str]:
+    """The folder each of this user's processes runs in, by pid."""
+    folders: dict[str, str] = {}
+    if os.path.isdir("/proc/self"):
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            # It ended since the listing, or belongs to another user.
+            with contextlib.suppress(OSError):
+                folders[pid] = os.readlink(f"/proc/{pid}/cwd")
+        return folders
+    cmd = ["lsof", "-a", "-u", str(os.getuid()), "-d", "cwd", "-Fpn"]
+    pid = ""
+    for line in subprocess.run(cmd, text=True, capture_output=True, check=False).stdout.splitlines():
+        if line.startswith("p"):
+            pid = line[1:]
+        elif line.startswith("n"):
+            folders[pid] = line[1:]
+    return folders
+
+
+def program_folders(terminal_pids: set[str]) -> list[tuple[set[str], str, str]]:
+    """Each running program's folder and name, with its pid and those of the
+    terminals it was started from. A server left in the background shows up in
+    no terminal: only its foreground program does."""
+    parents: dict[str, str] = {}
+    commands: dict[str, str] = {}
+    ps = subprocess.run(["ps", "axo", "pid=,ppid=,args="], text=True, capture_output=True, check=False)
+    for line in ps.stdout.splitlines():
+        pid, ppid, *command = line.split(None, 2)
+        parents[pid] = ppid
+        commands[pid] = command[0] if command else "?"
+    programs: list[tuple[set[str], str, str]] = []
+    for pid, path in working_folders().items():
+        command = commands.get(pid)
+        # Bazel's server idles in its workspace for hours after the last build
+        # and holds no work.
+        if command is None or command.startswith("bazel("):
+            continue
+        ancestry: set[str] = set()
+        ancestor = pid
+        while ancestor in parents and ancestor not in ancestry:
+            ancestry.add(ancestor)
+            ancestor = parents[ancestor]
+        # The name alone: arguments can carry secrets.
+        name = os.path.basename(command.split()[0])
+        programs.append(({pid} | ancestry & terminal_pids, path, f"{name} (pid {pid}) is still running in it"))
+    return programs
+
+
 def own_pids() -> set[str]:
     """This process and its ancestors, among them the program of the terminal running it."""
     pids: set[str] = set()
@@ -242,9 +290,10 @@ def own_pids() -> set[str]:
     return pids
 
 
-def in_use(path: str, busy_paths: list[str]) -> bool:
+def in_use(path: str, busy: list[tuple[str, str]]) -> str:
+    """Why a worktree is in use, or "" when nothing is in it."""
     prefix = path + "/"
-    return any(b == path or b.startswith(prefix) for b in busy_paths)
+    return next((reason for b, reason in busy if b == path or b.startswith(prefix)), "")
 
 
 def stashed(path: str, branch: str) -> bool:
@@ -558,16 +607,20 @@ def main() -> None:
             file=sys.stderr,
         )
 
-    folders = tmux_folders() + herdr_folders() + rex_folders(dry_run=dry_run)
-    busy_paths = [path for _, path in folders]
+    terminals = tmux_folders() + herdr_folders() + rex_folders(dry_run=dry_run)
+    terminal_pids = {pid for pids, _ in terminals for pid in pids}
+    occupants = [
+        (pids, path, "a tmux pane, Herdr terminal, or Rex block is still in it") for pids, path in terminals
+    ] + program_folders(terminal_pids)
+    busy = [(path, reason) for _, path, reason in occupants]
     # --self retires the worktree the caller's own terminal is in, not one
     # another terminal is in: a shell opened beside an agent starts where the
-    # agent is.
+    # agent is. Programs started from the caller's terminal end with it.
     mine = own_pids()
-    others_paths = [path for pids, path in folders if not pids & mine]
+    others_busy = [(path, reason) for pids, path, reason in occupants if not pids & mine]
     prs = PrTracker(primary, base_ref)
 
-    def consider(path: str, branch: str, busy_paths: list[str]) -> bool:
+    def consider(path: str, branch: str, busy: list[tuple[str, str]]) -> bool:
         if git(path, "status", "--porcelain").stdout.strip():
             keep(path, "uncommitted changes")
             return False
@@ -577,8 +630,8 @@ def main() -> None:
         if stashed(path, branch):
             keep(path, "a stash is parked on it — git status does not show one")
             return False
-        if in_use(path, busy_paths):
-            keep(path, "a tmux pane, Herdr terminal, or Rex block is still in it")
+        if reason := in_use(path, busy):
+            keep(path, reason)
             return False
 
         reflog_ref = f"refs/heads/{branch}" if branch else "HEAD"
@@ -645,7 +698,7 @@ def main() -> None:
 
     # --self also waives this terminal's recorded agent_dir when run from the
     # primary checkout, while still keeping worktrees any other terminal holds.
-    active_busy = others_paths if include_self else busy_paths
+    active_busy = others_busy if include_self else busy
     for path, branch, _ in worktrees:
         if path == primary:
             keep(path, "the main checkout")
@@ -664,7 +717,7 @@ def main() -> None:
             kept += 1
         else:
             os.chdir(primary)
-            if consider(self_path, self_branch, others_paths):
+            if consider(self_path, self_branch, others_busy):
                 gone.append(self_path)
                 if not dry_run:
                     print(
