@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Rebase current branch onto main, resolve conflicts where mechanical, run preflight checks, and open a PR via gh CLI. Use when the user says "/pr", "open a PR", "send this for review", or asks to sync-and-submit the current branch. Refuses to run on main/master. Requires gh CLI authenticated and a clean working tree.
+description: Rebase current branch onto main, resolve conflicts where mechanical, run the repo's own lint and tests, fix what fails, and open a PR via gh CLI. Use when the user says "/pr", "open a PR", "send this for review", or asks to sync-and-submit the current branch. Refuses to run on main/master. Requires gh CLI authenticated and a clean working tree.
 ---
 
 # /pr — rebase, fix, and open a PR
@@ -45,7 +45,7 @@ If rebase stops with conflicts:
 
 ## 4. Preflight
 
-Two passes: **auto-fix** then **verify**. Detect by file presence; skip silently if absent. Scope to files this branch touches so unrelated repo debt doesn't ride along:
+Two passes: **auto-fix** then **verify**, both scoped to what this branch touches so unrelated repo debt doesn't ride along:
 
 ```bash
 CHANGED=()
@@ -56,6 +56,8 @@ done < <(git diff --name-only "origin/$BASE...HEAD")
 ```
 
 ### 4a. Auto-fix (non-fatal, `|| true`)
+
+Detect by file presence; skip silently if absent.
 
 |Repo signal|Fixer|
 |---|---|
@@ -73,12 +75,33 @@ fi
 
 ### 4b. Verify (must pass with zero new modifications)
 
-|File present|Run|
-|---|---|
-|`.pre-commit-config.yaml`|`pre-commit run --files "${CHANGED[@]}"` (second run — fails if anything still wrong)|
-|`pyproject.toml` or `setup.py`|`pytest -x` if `tests/` exists; `ruff check .` if ruff configured and pre-commit didn't cover it|
+Run the lint and tests this repo runs on itself. For each, take the command from the first of these that names one:
 
-On verifier failure: report which file/rule/command, do **not** open the PR, ask the user (fix / skip / abort). Don't loop the auto-fix pass — if it didn't resolve the first time, it won't.
+1. `AGENTS.md`, at the root and beside the changed files.
+2. The CI jobs that run on a pull request or in the merge queue (`.github/workflows/`), with their flags.
+3. The task runner: `justfile`, `mise.toml`, `Makefile`, `package.json` scripts.
+4. The language default: `cargo test`, `go test ./...`, `pytest`.
+
+A manifest is not a test command: a repo with a `Cargo.toml` may test through Bazel.
+
+Narrow each command to this branch, even where the repo's docs give the full-repo form; CI runs the rest:
+
+- **Lint:** the changed files, or their packages. With pre-commit, `pre-commit run --files "${CHANGED[@]}"` once more, changing nothing.
+- **Tests:** the changed files' package, crate or module and whatever depends on it; the whole suite when that can't be narrowed. Text no test reads needs only the docs checks. Under Bazel, with the repo's own test flags:
+
+  ```bash
+  bazel query --keep_going "tests(rdeps(//..., set(${CHANGED[*]}))) except attr(tags, '\bmanual\b', //...)" \
+    | xargs -r bazel test
+  ```
+
+Run independent checks at the same time, and stop any still going after 10 minutes. Never run a step that deploys, publishes, signs, or drives hardware.
+
+**A check that can't finish here is not a failure.** Past 10 minutes, or needing secrets, another OS, or a tool or service this machine lacks: record it as not run, and go on.
+
+**On failure, fix it.** Find the cause, fix the code, commit it as its own `fix:` commit, recompute `CHANGED`, and rerun the failed check and any the fix could affect, until they pass. Never pass a check by weakening it: no skipped or deleted tests, loosened assertions, or lint suppressions. Change a test only when this branch meant to change what it asserts.
+
+- A failure `origin/$BASE` has too is not this branch's: leave it, report it, and go on.
+- Stop and ask, without opening the PR, only when the fix needs a decision that is the user's (what the behavior should be), or when three attempts have not fixed it.
 
 ## 5. Push
 
@@ -140,4 +163,4 @@ fi
 
 ## 8. Output
 
-Print the PR URL on success. On failure, print the failing step and current git state (`git status`, `git log -1`) so the user can pick up where it stopped.
+On success, print the PR URL, the checks that passed, what you fixed to get there, and each one not run, with the reason and whether CI covers it. Say so if the repo has no lint or no tests. On failure, print the failing step and current git state (`git status`, `git log -1`) so the user can pick up where it stopped.
