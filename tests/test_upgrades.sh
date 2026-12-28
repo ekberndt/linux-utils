@@ -951,6 +951,20 @@ stub rustup <<'EOF'
 case "$*" in
     check) cat "$STUB/rustup-check"; [[ ! -e "$STUB/rustup-check-fails" ]] ;;
     update) [[ -e "$STUB/rustup-fails" ]] && exit 1; bash "$DRAIN" rustup-check rustup ;;
+    "component list --toolchain stable --installed")
+        [[ -e "$STUB/rustup-components-fails" ]] && exit 1
+        cat "$STUB/rustup-components"
+        ;;
+    "component add --toolchain stable "*)
+        [[ -e "$STUB/rustup-component-add-fails" ]] && exit 1
+        for comp in "${@:5}"; do
+            if [[ "$comp" == rust-src ]]; then
+                printf '%s\n' "$comp" >> "$STUB/rustup-components"
+            else
+                printf '%s-x86_64-unknown-linux-gnu\n' "$comp" >> "$STUB/rustup-components"
+            fi
+        done
+        ;;
     "run stable rustc --version") echo "rustc 1.100.0 (0ef1bc386 2026-11-09)" ;;
     "run stable cargo install --list") cat "$STUB/crates" ;;
     "run stable cargo install "*|"run stable cargo binstall "*)
@@ -960,6 +974,8 @@ case "$*" in
         ;;
 esac
 EOF
+printf 'cargo-x86_64-unknown-linux-gnu\nrust-analyzer-x86_64-unknown-linux-gnu\nrust-src\nrust-std-x86_64-unknown-linux-gnu\nrustc-x86_64-unknown-linux-gnu\n' \
+    > "$STUB/rustup-components"
 mkdir -p "$tmp/home/.cargo/bin"
 for bin in cargo-binstall just dust just-lsp rg bat; do
     printf '#!/bin/bash\n' > "$tmp/home/.cargo/bin/$bin"
@@ -1021,7 +1037,46 @@ echo "stable-x86_64-unknown-linux-gnu - up to date: 1.100.0 (0ef1bc386 2026-11-0
     > "$STUB/rustup-check"
 component cargo
 assert_not_contains "a current toolchain runs no rustup update" "$calls" "rustup update"
+assert_not_contains "installed Rust components skip rustup component add" "$calls" "component add"
 assert_eq "current Rust and crates read already current" "$records" ""
+
+# Missing rust-analyzer and rust-src components are added via rustup.
+printf 'cargo-x86_64-unknown-linux-gnu\nrust-std-x86_64-unknown-linux-gnu\nrustc-x86_64-unknown-linux-gnu\n' \
+    > "$STUB/rustup-components"
+component cargo
+assert_eq "adding missing Rust components succeeds" "$rc" "0"
+assert_eq "missing rust-analyzer and rust-src are added together" \
+    "$(ran "rustup component add --toolchain stable rust-analyzer rust-src")" "ran"
+assert_contains "newly added rust-analyzer is reported installed" "$records" \
+    "$(printf 'installed\trust-analyzer')"
+assert_contains "newly added rust-src is reported installed" "$records" \
+    "$(printf 'installed\trust-src')"
+
+# Partial install adds only the missing component.
+printf 'cargo-x86_64-unknown-linux-gnu\nrust-src\nrustc-x86_64-unknown-linux-gnu\n' \
+    > "$STUB/rustup-components"
+component cargo
+assert_eq "only the missing Rust component is added" \
+    "$(ran "rustup component add --toolchain stable rust-analyzer")" "ran"
+assert_not_contains "already-installed rust-src is not reported installed again" "$records" "rust-src"
+
+printf 'cargo-x86_64-unknown-linux-gnu\nrust-src\nrustc-x86_64-unknown-linux-gnu\n' \
+    > "$STUB/rustup-components"
+touch "$STUB/rustup-component-add-fails"
+component cargo
+assert_eq "a failed rustup component add fails the component" "$rc" "1"
+assert_contains "a failed rustup component add names the components" "$records" \
+    "$(errored "Failed to install Rust components: rust-analyzer")"
+rm "$STUB/rustup-component-add-fails"
+
+touch "$STUB/rustup-components-fails"
+component cargo
+assert_eq "a failed rustup component list fails the component" "$rc" "1"
+assert_contains "a failed rustup component list says so" "$records" \
+    "$(errored "Could not list installed Rust components")"
+rm "$STUB/rustup-components-fails"
+printf 'cargo-x86_64-unknown-linux-gnu\nrust-analyzer-x86_64-unknown-linux-gnu\nrust-src\nrust-std-x86_64-unknown-linux-gnu\nrustc-x86_64-unknown-linux-gnu\n' \
+    > "$STUB/rustup-components"
 
 # With no Cargo-installed crates, Cargo creates an empty .crates2.json.
 cp "$tmp/home/.cargo/.crates2.json" "$STUB/crates2.json"

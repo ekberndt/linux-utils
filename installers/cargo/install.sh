@@ -1,7 +1,7 @@
 #!/bin/bash
 set -uo pipefail
 
-# Rustup, stable Rust, cargo-binstall, and the crates in cargo_packages.txt.
+# Rustup, stable Rust (with rust-analyzer and rust-src), cargo-binstall, and the crates in cargo_packages.txt.
 # https://rustup.rs  https://github.com/cargo-bins/cargo-binstall
 
 # shellcheck source=../lib/common.sh
@@ -15,6 +15,8 @@ CARGO_BIN_DIR="$HOME/.cargo/bin"
 CARGO_PATH_LINE="export PATH=\"\$HOME/.cargo/bin:\$PATH\""
 RUSTUP_BIN="$CARGO_BIN_DIR/rustup"
 BUILD_DEPS=(build-essential curl)
+# rust-analyzer parses std/core/alloc from rust-src rather than compiled rlibs.
+RUSTUP_COMPONENTS=(rust-analyzer rust-src)
 RUSTUP_PATH=""
 
 require_file "$PACKAGES_FILE"
@@ -99,6 +101,36 @@ update_rust() {
     report_upgraded "$due" rust_due
 }
 
+# `rustup component list --installed` appends "-<target>" to target-specific
+# components (rust-analyzer-x86_64-unknown-linux-gnu) and leaves target-neutral
+# ones (rust-src) bare. `rustup update` keeps installed components current.
+ensure_rustup_components() {
+    local installed component
+    local -a missing=()
+
+    if ! installed="$("$RUSTUP_PATH" component list --toolchain stable --installed)"; then
+        print_error "Could not list installed Rust components"
+        return 1
+    fi
+
+    for component in "${RUSTUP_COMPONENTS[@]}"; do
+        if ! grep -Eq "^${component}(-.*)?$" <<<"$installed"; then
+            missing+=("$component")
+        fi
+    done
+
+    (( ${#missing[@]} )) || return 0
+
+    if ! "$RUSTUP_PATH" component add --toolchain stable "${missing[@]}"; then
+        print_error "Failed to install Rust components: ${missing[*]}"
+        return 1
+    fi
+
+    for component in "${missing[@]}"; do
+        print_installed "$component"
+    done
+}
+
 ensure_rust_toolchain() {
     if ! RUSTUP_PATH="$(find_rustup)"; then
         install_rustup || return 1
@@ -108,14 +140,16 @@ ensure_rust_toolchain() {
     configure_cargo_path
 
     if [[ -n "$(stable_rustc_version)" ]]; then
-        update_rust
-        return
+        update_rust || return 1
+    else
+        if ! "$RUSTUP_PATH" toolchain install stable --profile minimal; then
+            print_error "Failed to install Rust stable toolchain"
+            return 1
+        fi
+        print_installed "rustc $(stable_rustc_version)"
     fi
-    if ! "$RUSTUP_PATH" toolchain install stable --profile minimal; then
-        print_error "Failed to install Rust stable toolchain"
-        return 1
-    fi
-    print_installed "rustc $(stable_rustc_version)"
+
+    ensure_rustup_components
 }
 
 # Parse "crate" or "crate:bin" from a package-list entry (comment already stripped).
