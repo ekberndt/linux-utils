@@ -7,6 +7,8 @@ set -uo pipefail
 # shellcheck source=../lib/common.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/common.sh"
 
+REX_TAILNET_LISTEN="tailnet://:7297"
+
 # Superlogical's install.sh supports Linux and FreeBSD only. On macOS,
 # Homebrew's rex-app cask installs Rex.app (which auto-updates) and links rex.
 install_macos() {
@@ -42,6 +44,74 @@ install_macos() {
     print_installed "rex-app"
 }
 
+# Exposes the personal server on the machine's normal tailnet IP via the host's
+# tailscaled (owner-only auth, no embedded tsnet node). Only configured once
+# Tailscale is connected because Rex refuses to start at all — even on its
+# local Unix socket — if an --extra-listen address cannot bind.
+configure_tailnet_listener() {
+    local dropin="$HOME/.config/systemd/user/rex.service.d/override.conf"
+    local rex_path content dropin_changed=false
+
+    if ! is_installed tailscale; then
+        return 0
+    fi
+
+    if ! tailscale status >/dev/null 2>&1; then
+        print_warning "Tailscale is not connected; after 'sudo tailscale up', re-run 'installers/installer.sh rex' to enable $REX_TAILNET_LISTEN"
+        return 0
+    fi
+
+    rex_path="$(command -v rex)"
+    content="$(cat <<EOF
+[Service]
+ExecStart=
+ExecStart=$rex_path server run --log-format text --extra-listen $REX_TAILNET_LISTEN
+EOF
+)"
+
+    if [[ ! -f "$dropin" || "$(< "$dropin")" != "$content" ]]; then
+        if ! mkdir -p "$(dirname "$dropin")" || ! printf '%s\n' "$content" > "$dropin"; then
+            print_error "Failed to write $dropin"
+            return 1
+        fi
+        if ! systemctl --user daemon-reload; then
+            print_error "Wrote $dropin but 'systemctl --user daemon-reload' failed"
+            return 1
+        fi
+        dropin_changed=true
+    fi
+
+    # rex.socket only listens on the local Unix socket, so enable rex.service
+    # too so tailnet://:7297 comes up at boot. Never restart an active server:
+    # restarting rex.service kills every program running in its sessions.
+    if systemctl --user is-active --quiet rex.service 2>/dev/null; then
+        local enabled_now=false
+        if ! systemctl --user is-enabled --quiet rex.service 2>/dev/null; then
+            if ! systemctl --user enable rex.service; then
+                print_error "Failed to enable rex.service"
+                return 1
+            fi
+            enabled_now=true
+        fi
+        if [[ "$dropin_changed" == true ]]; then
+            print_updated "Rex tailnet listener ($REX_TAILNET_LISTEN)"
+            print_warning "Rex is already running; restart when idle to listen on $REX_TAILNET_LISTEN: systemctl --user restart rex.service"
+        elif [[ "$enabled_now" == true ]]; then
+            print_updated "Rex user service enabled (rex.service)"
+        else
+            print_success "Rex tailnet listener already configured ($REX_TAILNET_LISTEN)"
+        fi
+        return 0
+    fi
+
+    if systemctl --user enable --now rex.service; then
+        print_updated "Rex tailnet listener ($REX_TAILNET_LISTEN)"
+    else
+        print_error "Failed to enable Rex tailnet listener (rex.service)"
+        return 1
+    fi
+}
+
 # Superlogical's Linux package leaves every Rex service stopped. Configure the
 # personal systemd user server (`rex.socket`) and lingering so remote Rex
 # clients can connect natively (`ssh://user@host`) and sessions survive logout.
@@ -74,6 +144,8 @@ configure_linux_server() {
             print_warning "could not enable lingering; Rex sessions will end on logout"
         fi
     fi
+
+    configure_tailnet_listener
 }
 
 if [[ "$(uname -s)" == Darwin ]]; then
