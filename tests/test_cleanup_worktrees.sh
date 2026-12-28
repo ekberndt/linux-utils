@@ -231,6 +231,40 @@ assert_eq "the last worktree takes the folder with it" \
     "$(printf '%s\n' "$out" | grep -Fx "removed $container")" "removed $container"
 assert_eq "the folder is gone" "$([ -e "$container" ] && echo present)" ""
 
+# A program left running in a merged worktree, in no terminal: a dev server
+# started in the background. Its files are the ones that would go.
+git_q -C "$repo" fetch -q origin
+git_q -C "$repo" worktree add -q "$tmp/wt-server" -b feat/server origin/main
+git_q -C "$tmp/wt-server" commit -q --allow-empty -m server-work
+git_q -C "$tmp/wt-server" push -q origin feat/server:main
+mkdir "$tmp/wt-server/src"
+# Each runs until its fifo is closed.
+mkfifo "$tmp/server-stop" "$tmp/bazel-stop"
+(cd "$tmp/wt-server/src" && exec cat "$tmp/server-stop") &
+server=$!
+exec 7> "$tmp/server-stop"
+out="$(cd "$repo" && bash "$cleanup" 2>&1)"
+assert_contains "a worktree a program is running in stays" "$out" \
+    "$tmp/wt-server: cat (pid $server) is still running in it"
+out="$(cd "$tmp/wt-server" && bash "$cleanup" --self 2>&1)"
+assert_contains "--self keeps it while a program from elsewhere runs in it" "$out" \
+    "$tmp/wt-server: cat (pid $server) is still running in it"
+echo "[{\"address\": \"t8\", \"pid\": $$, \"labels\": {}, \"foreground\": {\"cwd\": \"$repo\"}}]" > "$tmp/herdr.json"
+out="$(cd "$tmp/wt-server" && bash "$cleanup" --self --dry-run 2>&1)"
+assert_contains "--self waives programs started from its own terminal" "$out" \
+    "would remove $tmp/wt-server (feat/server)"
+echo '[]' > "$tmp/herdr.json"
+exec 7>&-
+wait "$server"
+
+# Bazel's server stays in the workspace for hours after a build.
+(cd "$tmp/wt-server" && exec -a "bazel(wt-server)" cat "$tmp/bazel-stop") &
+exec 7> "$tmp/bazel-stop"
+out="$(cd "$repo" && bash "$cleanup" 2>&1)"
+assert_contains "an idle Bazel server keeps nothing" "$out" "removed $tmp/wt-server (feat/server)"
+exec 7>&-
+wait "$!"
+
 # A Herdr terminal is in a worktree when the program it runs is (its foreground
 # cwd; the top-level cwd is only where it started), or when the worktree helper
 # labeled it with the checkout its agent moved to. Either keeps merged work while
