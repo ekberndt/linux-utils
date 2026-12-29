@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Two to four words</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+/* Change these to the subject's own colors. --go: how it works now. --bad: a problem or a gap. */
+--bg:light-dark(#fff,#15101d);--ink:light-dark(#17121f,#efeaf6);--quiet:light-dark(#5b5468,#b3a9c2);--line:light-dark(#d9d2e4,#3b3050);
+--band:light-dark(#4b178f,#34106a);--on:#fff;--field:light-dark(#f2ebfc,#22182f);--go:light-dark(#5b1fae,#c5a3ff);--bad:light-dark(#b3152b,#ff8f9b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible Next",system-ui,sans-serif;overflow-x:clip}
+section,header,footer{padding:clamp(32px,4.5vw,56px) max(5vw,16px,(100vw - 1120px)/2)}
+.field{background:var(--field)}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.08;margin-block:0 16px;font-weight:700;text-wrap:balance}
+h2{font-size:clamp(25px,3.4vw,34px);line-height:1.15;margin-block:0 12px;text-wrap:balance}
+h3{font-size:18px;line-height:1.3;margin:0 0 6px}
+p{margin:0 0 14px;max-width:66ch}
+ul{margin:0 0 14px;padding-left:20px;max-width:66ch}li{margin:7px 0}
+a{color:var(--go)}
+img,svg{display:block;max-width:100%;height:auto}
+figure{margin:0}
+figcaption{font-size:15px;line-height:1.45;color:var(--quiet);margin-top:10px;max-width:66ch}
+code{font:15px/1.4 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+header{background:var(--band);color:var(--on)}
+header p{font-size:20px;line-height:1.45}
+.path{list-style:none;padding:0;margin:32px 0 0;max-width:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(3,auto);gap:0 26px}
+.path li{margin:0;position:relative;display:grid;grid-row:span 3;grid-template-rows:subgrid;border-top:4px solid #fff;padding-top:12px;font-size:16px;line-height:1.35}
+.path li:not(:last-child)::after{content:"";position:absolute;right:-22px;top:-11px;border:9px solid transparent;border-left:14px solid #fff;border-right:0}
+.path b{display:block;font-size:22px;margin-bottom:8px}
+.path span{display:block}
+.path .was{color:#e3d3fb;margin-bottom:10px}
+.path .now{background:#fff;color:#2c0d57;padding:9px 11px;font-weight:600}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+.facts b{display:block;font-size:34px;line-height:1.1;color:var(--go)}
+.facts div{font-size:16px;line-height:1.4}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;padding:4px max(5vw - 10px,6px,(100vw - 1140px)/2);z-index:2}
+nav a{flex:none;padding:10px 10px;text-decoration:none;font-size:16px;color:var(--ink)}
+nav a:hover,nav a:focus-visible{text-decoration:underline}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,64px);align-items:start}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.panel{border:1px solid var(--line);background:var(--bg);padding:16px}
+.bars{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px 12px;align-items:center;font-size:16px}
+.bars i{display:block;height:22px;background:var(--line);min-width:3px}
+.bars i.go{background:var(--go)}.bars i.bad{background:var(--bad)}
+.bars b{font-size:18px}
+.flow{list-style:none;margin:0;padding:0}
+.flow>li{margin:0;padding:12px 14px;border:1px solid var(--line);background:var(--bg);position:relative}
+.flow>li+li{margin-top:26px}
+.flow>li+li::before{content:"";position:absolute;left:28px;top:-20px;border:8px solid transparent;border-top:12px solid var(--ink);border-bottom:0}
+.flow .stop{border:2px solid var(--bad)}.flow .stop b{color:var(--bad)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.chips span{border:1px solid var(--go);padding:3px 10px;font-size:16px}
+.sum{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
+.sum div{flex:1 1 150px;border:1px solid var(--line);background:var(--bg);padding:14px}.sum .eq{flex:0 0 auto;border:0;background:none;padding:14px 0;font-size:26px}
+.sum .all{border:2px solid var(--go)}
+.limit{border:2px solid var(--bad);padding:12px 16px;max-width:66ch;margin-block:0 14px}
+.shot{overflow-x:auto;border:1px solid var(--line);background:#fff}.shot img{width:100%;min-width:680px}
+details{border-top:1px solid var(--line);margin-top:26px}
+summary{cursor:pointer;padding:14px 0;font-weight:600;color:var(--go)}
+summary:focus-visible,a:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+details ul{columns:2;column-gap:48px;max-width:none;font-size:16px}details li{break-inside:avoid;margin:0 0 9px}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;max-width:none}
+.steps li{counter-increment:s;display:grid;grid-template-columns:48px minmax(0,1fr) 190px;gap:4px 16px;padding:14px 0;border-top:1px solid var(--line);margin:0}
+.steps li::before{content:counter(s);font-size:30px;font-weight:700;line-height:1.1;color:var(--go)}
+.steps em{font-style:normal;font-weight:600}.steps .you{color:var(--go)}
+table{border-collapse:collapse;width:100%;font-size:16px;line-height:1.45}
+th,td{text-align:start;vertical-align:top;padding:12px 16px 12px 0;border-bottom:1px solid var(--line)}
+th{font-size:15px;color:var(--quiet)}td:first-child{font-weight:600}
+.group{font-size:18px;color:var(--go);padding-top:26px}
+footer{background:var(--band);color:var(--on)}footer p{font-size:16px}
+.t{fill:var(--ink);font-size:15px}.tq{fill:var(--quiet);font-size:15px}.tg{fill:var(--go);font-weight:700;font-size:15px}.tb{fill:var(--bad);font-weight:700;font-size:15px}
+.box{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}.boxg{fill:var(--field);stroke:var(--go);stroke-width:2}.boxb{fill:var(--bg);stroke:var(--bad);stroke-width:2.5}
+.ln{fill:none;stroke:var(--ink);stroke-width:1.5}.lg{fill:none;stroke:var(--go);stroke-width:2.5}.lb{fill:none;stroke:var(--bad);stroke-width:2.5}.dash{stroke-dasharray:6 5}
+.fg{fill:var(--go)}.fb{fill:var(--bad)}
+@media(max-width:900px){.pair{grid-template-columns:minmax(0,1fr)}.pair svg{max-width:480px}.path{grid-template-columns:1fr;grid-template-rows:none;gap:18px}.path li{grid-row:auto;grid-template-rows:auto;grid-template-columns:72px minmax(0,1fr);gap:4px 12px;border-top:0;border-left:4px solid #fff;padding:0 0 0 14px}.path li::after{display:none}.path b{grid-row:1/3;font-size:20px}.path .was{margin:0 0 4px}.two{grid-template-columns:minmax(0,1fr)}.facts{grid-template-columns:1fr 1fr}details ul{columns:1}nav{position:static}html{scroll-padding-top:12px}}
+@media(max-width:600px){.panel{padding:12px 10px}.sum{display:grid;gap:4px}.sum .eq{padding:0;text-align:center}.steps li{grid-template-columns:36px minmax(0,1fr)}.steps em{grid-column:2}
+.stack thead{display:none}.stack tr{display:grid;padding-block:12px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack td:first-child{font-size:18px}.stack td:not(:first-child)::before{content:attr(data-l) ": ";font-weight:600;color:var(--quiet)}}
+</style></head><body>
+
+<!-- First screen: the conclusion, the one idea, and one picture of the whole. -->
+<header>
+<h1>State the conclusion here, in one sentence</h1>
+<p>The one idea that ties everything below together.</p>
+<!-- path: what changes at each step. Set the 5 in .path to the number of steps. -->
+<ol class="path" aria-label="What changes at each step">
+<li><b>Step</b><span class="was">Before: what went wrong here.</span><span class="now">What happens now.</span></li>
+<li><b>Step</b><span class="was">Before: what went wrong here.</span><span class="now">What happens now.</span></li>
+<li><b>Step</b><span class="was">Before: what went wrong here.</span><span class="now">What happens now.</span></li>
+<li><b>Step</b><span class="was">Before: what went wrong here.</span><span class="now">What happens now.</span></li>
+<li><b>Step</b><span class="was">Before: what went wrong here.</span><span class="now">What happens now.</span></li>
+</ol>
+</header>
+
+<nav aria-label="Sections"><a href="#amounts">Amounts</a><a href="#difference">Difference</a><a href="#states">States</a><a href="#reach">Reach</a><a href="#total">Total</a><a href="#gaps">Gaps</a><a href="#next">Next</a><a href="#decide">Your decisions</a></nav>
+
+<!-- Where it stands: at most four numbers, then how to read the page. -->
+<section aria-label="Where it stands"><div class="facts">
+<div><b>4</b>numbers at most, each with what it means</div>
+<div><b>2</b>decisions are <a href="#decide">waiting for you</a></div>
+</div>
+<p style="margin:28px 0 0">The band above is the one-minute version, and the rest takes about N minutes. The closed lists hold smaller points. Red marks a problem or a gap. Purple marks how it works now.</p></section>
+
+<!-- bars: an amount that surprises people. i.bad is the problem, i.go is how it works now. -->
+<section id="amounts" class="field">
+<h2>A heading that states the point</h2>
+<p>One or two sentences: the problem as the reader met it, then what happens now.</p>
+<figure class="panel" style="max-width:640px"><h3>What the percentages measure</h3>
+<div class="bars"><span>First case</span><i class="bad" style="width:20%"></i><b>20%</b><span>Second case</span><i style="width:70%"></i><b>70%</b><span>Third case</span><i class="go" style="width:95%"></i><b>95%</b></div>
+<figcaption>What to conclude from the bars.</figcaption></figure>
+<div style="margin-top:26px"><ul>
+<li><strong>The bold words alone make sense.</strong> The rest adds the detail.</li>
+<li><strong>At most three bullets.</strong> The others go in the closed list.</li>
+</ul></div>
+<details><summary>More on this</summary><ul>
+<li><strong>A smaller point:</strong> one line each.</li>
+<li><strong>Another one:</strong> one line each.</li>
+</ul></details>
+</section>
+
+<!-- pair: the same drawing twice, where only the difference moves. -->
+<section id="difference">
+<h2>What used to block the line no longer does</h2>
+<p>Say in one sentence what flows here, and what used to stop it.</p>
+<div class="pair">
+<figure class="panel"><h3>Before</h3>
+<svg viewBox="0 0 360 170" role="img" aria-label="Before: item 3 fails, so items 4 and 5 wait behind it and never arrive">
+<path class="ln" d="M20 62H236"/><rect class="box" x="276" y="36" width="70" height="52"/><text class="t" x="311" y="67" text-anchor="middle">Goal</text>
+<g><rect class="box" x="20" y="44" width="36" height="36"/><text class="t" x="38" y="67" text-anchor="middle">5</text><rect class="box" x="76" y="44" width="36" height="36"/><text class="t" x="94" y="67" text-anchor="middle">4</text></g>
+<rect class="boxb" x="196" y="40" width="44" height="44"/><text class="tb" x="218" y="67" text-anchor="middle">3</text><path class="lb" d="M256 26V98"/>
+<text class="tb" x="218" y="122" text-anchor="middle">This fails</text><text class="t" x="66" y="122" text-anchor="middle">These wait</text><text class="tq" x="20" y="156">What the reader noticed</text></svg></figure>
+<figure class="panel"><h3>Now</h3>
+<svg viewBox="0 0 360 170" role="img" aria-label="Now: item 3 is set aside, and items 4 and 5 arrive">
+<path class="lg" d="M20 62H262"/><path class="fg" d="M276 62l-14-8v16z"/><rect class="boxg" x="276" y="36" width="70" height="52"/><text class="t" x="311" y="67" text-anchor="middle">Goal</text>
+<rect class="boxg" x="160" y="44" width="36" height="36"/><text class="t" x="178" y="67" text-anchor="middle">5</text><rect class="boxg" x="216" y="44" width="36" height="36"/><text class="t" x="234" y="67" text-anchor="middle">4</text>
+<path class="lb dash" d="M64 62V108"/><path class="fb" d="M64 120l-7-12h14z"/><rect class="boxb" x="46" y="122" width="36" height="36"/><text class="tb" x="64" y="145" text-anchor="middle">3</text>
+<text class="tb" x="94" y="138">Set aside</text><text class="tq" x="94" y="156">What happens to it later</text></svg></figure>
+</div>
+</section>
+
+<!-- flow: what happens to a thing, and who decides. shot: a crop of the real screen, at twice its size. -->
+<section id="states" class="field">
+<h2>Nothing moves on until a person decides</h2>
+<div class="two"><div>
+<p>Explain the rule in one or two sentences.</p>
+<p class="limit"><strong>A limit goes here, next to what it limits.</strong> Say what does not work yet.</p>
+</div>
+<ol class="flow" aria-label="What happens, in order">
+<li><b>Something happens</b></li>
+<li class="stop"><b>It stops here</b><br>What that prevents.</li>
+<li><b>A person decides</b><div class="chips"><span>One outcome</span><span>Another</span><span>A third</span></div></li>
+</ol></div>
+<!-- <figure><div class="shot" tabindex="0" role="region" aria-label="Screenshot, scrolls sideways"><img src="screen.png" width="2000" height="480" alt="What the screen shows"></div><figcaption>What to notice.</figcaption></figure> -->
+</section>
+
+<!-- graph: what reaches what. Solid is certain, dashed is possible. -->
+<section id="reach">
+<h2>One bad input leads to everything it reached</h2>
+<figure class="panel" style="max-width:560px"><svg viewBox="0 0 360 250" role="img" aria-label="The bad source is certainly in batch A, units 1 and 2 and customer X. Batch B, unit 3 and customer Y are only possibly affected">
+<text class="tq" x="38" y="16" text-anchor="middle">Source</text><text class="tq" x="133" y="16" text-anchor="middle">Batches</text><text class="tq" x="222" y="16" text-anchor="middle">Units</text><text class="tq" x="313" y="16" text-anchor="middle">Customers</text>
+<path class="lg" d="M72 92H92M174 76L190 56M174 92L190 112M254 52L268 70M254 116L268 98"/><path class="ln dash" d="M38 120V200H92M174 200H190M254 200H268"/>
+<rect class="boxb" x="4" y="64" width="68" height="56"/><text class="tb" x="38" y="88" text-anchor="middle">Bad</text><text class="tb" x="38" y="106" text-anchor="middle">source</text>
+<rect class="boxg" x="92" y="64" width="82" height="56"/><text class="t" x="133" y="88" text-anchor="middle">Batch A</text><text class="tq" x="133" y="106" text-anchor="middle">recorded</text>
+<rect class="boxg" x="190" y="34" width="64" height="36"/><text class="t" x="222" y="57" text-anchor="middle">Unit 1</text><rect class="boxg" x="190" y="98" width="64" height="36"/><text class="t" x="222" y="121" text-anchor="middle">Unit 2</text>
+<rect class="boxg" x="268" y="64" width="90" height="40"/><text class="t" x="313" y="89" text-anchor="middle">Customer X</text>
+<rect class="box dash" x="92" y="172" width="82" height="56"/><text class="t" x="133" y="196" text-anchor="middle">Batch B</text><text class="tq" x="133" y="214" text-anchor="middle">not known</text>
+<rect class="box dash" x="190" y="182" width="64" height="36"/><text class="t" x="222" y="205" text-anchor="middle">Unit 3</text><rect class="box dash" x="268" y="180" width="90" height="40"/><text class="t" x="313" y="205" text-anchor="middle">Customer Y</text>
+<text class="tg" x="313" y="126" text-anchor="middle">Certain</text><text class="t" x="313" y="242" text-anchor="middle">Possible</text></svg>
+<figcaption>Solid lines are what the records prove. Dashed lines are what they cannot rule out.</figcaption></figure>
+</section>
+
+<!-- sum: what a total is made of. -->
+<section id="total" class="field">
+<h2>The total is two parts, and it says what is unknown</h2>
+<figure><div class="sum"><div><h3>First part</h3>What it covers</div><div class="eq" aria-hidden="true">+</div><div><h3>Second part</h3>What it covers</div><div class="eq" aria-hidden="true">=</div><div class="all"><h3>The total</h3>What it leaves out</div></div>
+<figcaption>What the total should not be used for.</figcaption></figure>
+</section>
+
+<section id="gaps">
+<h2>What is still wrong or missing</h2>
+<div class="two"><div><h3>Faults to fix</h3><ol style="padding-left:22px;margin:0"><li>The worst one first, as the reader would notice it.</li></ol></div>
+<div><h3>Limits to know about</h3><ul><li><strong>What was not tested.</strong> Say it plainly.</li></ul></div></div>
+</section>
+
+<!-- steps: what happens next, with an owner for each. -->
+<section id="next" class="field">
+<h2>What happens next</h2>
+<ol class="steps">
+<li><div><h3>The first step</h3>What it does.</div><em class="you">You: decision 1</em></li>
+<li><div><h3>The second step</h3>What it does.</div><em>Me</em></li>
+</ol>
+</section>
+
+<section id="decide">
+<h2>Two decisions for you</h2>
+<p>Reply “yes to all” to take every suggestion.</p>
+<table class="stack"><thead><tr><th style="width:32%">Decision</th><th style="width:32%">Today</th><th>My suggestion</th></tr></thead><tbody>
+<tr><th colspan="3" class="group">Needed before the next step</th></tr>
+<tr><td>1. A question that can be answered yes or no?</td><td>What happens if nobody decides.</td><td><strong>Yes,</strong> and why, in one sentence.</td></tr>
+<tr><th colspan="3" class="group">Can wait</th></tr>
+<tr><td>2. A question that needs a name or a place?</td><td>What happens if nobody decides.</td><td><strong>What I would choose.</strong> What I need from you.</td></tr>
+</tbody></table>
+</section>
+
+<footer><p>When this was checked, against what, and which data is invented.</p></footer>
+<script>{for(const t of document.querySelectorAll('.stack')){const h=[...t.rows[0].cells].map(c=>c.textContent);for(const r of t.tBodies[0].rows)[...r.cells].forEach((c,i)=>c.dataset.l=h[i])}}</script>
+</body></html>
