@@ -181,12 +181,14 @@ Notable component contracts:
   repository and install `rex` (the `apt` component upgrades it afterwards),
   configures the personal systemd user server (`rex server install` /
   `rex.socket`) and lingering when systemd user units are available, adds a
-  `rex.service` drop-in for `--extra-listen tailnet://:7297` and enables
-  `rex.service` whenever Tailscale is installed and connected (warning if
-  Tailscale is not logged in yet, and never restarting an already-running
-  server), and installs the `rex-app` Homebrew cask on macOS (the app updates
-  itself, and [`macos/brew.txt`](../macos/brew.txt) includes it on a plain
-  macOS run).
+  `rex.service.d/10-tailnet.conf` drop-in for `--extra-listen tailnet://:7297`
+  and persistently enables `rex.service` on non-root non-datacenter hosts when
+  Tailscale is running with a tailnet IP and no tags (removing `10-tailnet.conf`
+  if Tailscale is later absent/unready or the initial start fails, warning while
+  a live server still lacks the listener instead of restarting it, and never
+  overwriting `override.conf`), and installs the `rex-app` Homebrew cask on
+  macOS (the app updates itself, and [`macos/brew.txt`](../macos/brew.txt)
+  includes it on a plain macOS run).
 - `lazyvim` uses Homebrew on a workstation and macOS. As root on Linux it
   installs Neovim's official release under `/opt` and Tree-sitter CLI through
   NodeSource npm. On every target it installs the LazyVim starter under

@@ -255,7 +255,9 @@ hook wiring); ask the user before filling one.
   `tests/test_cleanup_worktrees.sh` rely on
   `rex server install` (`rex.socket` user unit),
   `rex server run --log-format text --extra-listen tailnet://:7297`
-  (`rex.service` user unit drop-in), `$REX_BLOCK`, `$REX_BIN_DIR`,
+  (`rex.service.d/10-tailnet.conf` user unit drop-in),
+  `rex --autostart=false server status` (`listener: tailnet://:7297`),
+  `$REX_BLOCK`, `$REX_BIN_DIR`,
   `~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex`
   and `/Applications/Rex.app/Contents/MacOS/rex` (macOS fallbacks),
   `rex --autostart=false ls --json`,
