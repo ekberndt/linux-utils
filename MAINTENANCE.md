@@ -71,7 +71,7 @@ against its current docs.
 | Config | Check against |
 | --- | --- |
 | `claude/settings.json` + `agents/permissions.json` | its `$schema`, hooks and settings docs (the allow list's tool names); `claude doctor`; rules auto mode refuses (`/auto-mode-setup` drops them from the live file only, so diff the live `permissions` with `agents/permissions.json`) |
-| `opencode/config.jsonc`, synced alone | OpenCode's `$schema` (it rejects unknown keys) and permissions docs: action names, wildcards, how `read` paths and `shell` commands match, last match wins. A matching change redoes the read-rule translation below. |
+| `opencode/config.jsonc`, `opencode/plugins/block-models.js` | OpenCode's `$schema` (rejects unknown keys) and permissions/policies/plugin (`Plugin.define`, `ctx.model.transform`) docs; OpenRouter's `/api/v1/providers` and `/api/v1/models` and `models.dev/api.json` for ZDR-only routing fields and new providers or model labs restricted for US government work (including overseas subsidiaries). A permission-matching change redoes the read-rule translation below. |
 | `codex/config.toml`, `.codex/config.toml` | [Codex config reference](https://developers.openai.com/codex/config-reference/) for renamed keys, `codex features list` for flag maturity, `codex debug models` for model and effort support, and the [hook events](https://developers.openai.com/codex/hooks/) for turn states |
 | `grok/config.toml`, `grok/hooks/agent-tmux.json` | `grok doctor`, `~/.grok/docs/user-guide/26-config-reference.md` (note: `[privacy]` is pager-only and warns in `grok inspect`), Grok's hook docs |
 | `agy/settings.json`, `agy/hooks.json` | Antigravity's settings and hook docs |
@@ -84,8 +84,9 @@ against its current docs.
 - **Update:** models (`model` in `claude/settings.json`, `codex/config.toml`,
   `agy/settings.json`) are the user's call; propose, don't switch.
 - **Verify:** `python3 tests/test_inject_config.py`, `bash tests/test_agy.sh`,
-  `python3 tests/test_statusline_worktree.py`, `python3 tests/test_next_check.py`;
-  on a synced machine, start each CLI and watch its tmux window glyph change.
+  `bash tests/test_opencode.sh`, `python3 tests/test_statusline_worktree.py`,
+  `python3 tests/test_next_check.py`; on a synced machine, start each CLI and
+  watch its tmux window glyph change.
 
 ### Same intent in every CLI
 
@@ -447,11 +448,17 @@ when it needs sudo.
   live files. In `~/.codex/config.toml`, remove the old `max_threads` entry
   from `[agents]` and keep the synced `max_concurrent_threads_per_session`.
   Codex treats them as one field; with both present, saving a default model
-  fails even though the two keys are valid TOML.
+  fails even though the two keys are valid TOML. In
+  `~/.config/opencode/opencode.jsonc`, remove stale V1 or unknown top-level keys
+  (`modelScope`, `effortLevel`, `skipWorkflowUsageWarning`,
+  `skipAutoPermissionPrompt`), which OpenCode V2 rejects under its strict
+  schema.
 - **Verify:** `bash installers/config/install.sh --dry-run`, which needs no
   sudo, finds everything already linked and merged; each CLI starts without
   config warnings. Run `codex app-server --strict-config --print-startup-config`
   in the affected project: it must exit successfully with the merged settings.
+  Run `opencode debug config` to verify the merged OpenCode config loads
+  cleanly.
 
 ### Shell
 
