@@ -180,8 +180,13 @@ Notable component contracts:
 - `rex` runs Superlogical's install script on Linux to add the Rex APT
   repository and install `rex` (the `apt` component upgrades it afterwards),
   configures the personal systemd user server (`rex server install` /
-  `rex.socket`) and lingering when systemd user units are available so remote
-  Rex clients connect natively, and installs the `rex-app` Homebrew cask on
+  `rex.socket`) and lingering when systemd user units are available, adds a
+  `rex.service.d/10-tailnet.conf` drop-in for `--extra-listen tailnet://:7297`
+  and persistently enables `rex.service` on non-root non-datacenter hosts when
+  Tailscale is running with a tailnet IP and no tags (removing `10-tailnet.conf`
+  if Tailscale is later absent/unready or the initial start fails, warning while
+  a live server still lacks the listener instead of restarting it, and never
+  overwriting `override.conf`), and installs the `rex-app` Homebrew cask on
   macOS (the app updates itself, and [`macos/brew.txt`](../macos/brew.txt)
   includes it on a plain macOS run).
 - `lazyvim` uses Homebrew on a workstation and macOS. As root on Linux it
