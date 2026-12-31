@@ -282,49 +282,52 @@ Herdr terminal, or Rex block — and it also retires every other worktree in the
 work has merged.
 
 First decide whether the session is finished (**Close the session**). If
-anything is left, set `CLOSE=false`: the terminal and its worktree stay. A
-session started in its worktree runs there, and once the worktree is gone it
-has nowhere to run commands; the next cleanup in the repo retires the worktree
-after the terminal has closed.
+anything is left, run `cleanup_worktrees.sh` without `--self` so the terminal
+and its worktree stay. A session started in its worktree runs there, and once
+the worktree is gone it has nowhere to run commands; the next cleanup in the
+repo retires the worktree after the terminal has closed.
 
 ```bash
 # Run from the landed PR's worktree (cd there first if launched in the primary checkout).
-CLOSE=true   # false when the session still has something open
-TOP=$(git rev-parse --show-toplevel)
 SKILLS="${AGENTS_CONFIG_DIR:-$HOME/.agents}/skills"
-if [[ "$CLOSE" == true ]]; then
-  bash "$SKILLS/cleanup/scripts/cleanup_worktrees.sh" --self
-  # The checkout is gone, so the session has nothing left to work on.
-  [[ -d "$TOP" ]] || (cd "$HOME" && bash "$SKILLS/land/scripts/close_terminal.sh")
-else
-  bash "$SKILLS/cleanup/scripts/cleanup_worktrees.sh"
-fi
+# When the session is finished (default):
+bash "$SKILLS/land/scripts/retire_and_close.sh"
+# When something in the session is still open:
+bash "$SKILLS/cleanup/scripts/cleanup_worktrees.sh"
 ```
 
-- Run it as one command. Once the worktree is gone, no later command can
-  start in it; use an existing working directory for the Rex retry below.
-- Pass `--self` only when the PR's head branch is checked out where you are
-  standing (for a linked worktree created after launch, `cd` into it first so
-  `TOP` names that worktree rather than the primary checkout). Landing a PR
-  from another checkout must not retire this one, and then the terminal stays
-  open.
+- `retire_and_close.sh` retires the linked worktree via
+  `cleanup_worktrees.sh --self` and, only once that directory is gone, closes
+  the terminal via `close_terminal.sh`. Run it from the landed PR's linked
+  worktree (for one created after launch, `cd` into it first); from the primary
+  checkout it runs `cleanup_worktrees.sh` without `--self` and leaves the
+  terminal open.
+- Under a shared Codex daemon, `retire_and_close.sh` resolves the Rex TUI block
+  before removing the worktree so `cleanup_worktrees.sh --self` can waive that
+  block. If it exits 2 with `Rex close marker: TOKEN`, **post that token in a
+  short visible commentary message** (not just a tool call) and immediately
+  retry `bash "$SKILLS/land/scripts/retire_and_close.sh" --rex-marker TOKEN`
+  from the same worktree (still intact). No user input is needed.
 - The terminal closing is the success report. If the worktree stayed — cleanup
-  found something it would lose, or this is the primary checkout — the
-  terminal stays open: report the reason cleanup gave and stop. Never delete a
-  kept worktree by hand.
+  found something it would lose (naming the exact file state, tmux pane, Herdr
+  terminal, Rex block, or program and PID), or this is the primary checkout —
+  the terminal stays open: report the reason cleanup gave and stop. Never
+  delete a kept worktree by hand.
 - Do not delete the remote branch unless asked.
 
 ## Close the session
 
-Close the agent's terminal only when nothing is left in the session: no
-question waiting on the user, no follow-up you offered or they raised, no other
-PR to land, and nothing in your final report they have to act on (a one-time
-command to run, a decision to make). Otherwise the terminal stays and the
-report ends with what is still open.
+Default to closing once every PR you landed has merged. Keep the terminal open
+only when this session genuinely still needs the user: another PR or branch to
+land, an unresolved question or decision waiting on them, a kept or failed
+cleanup, or a new non-routine manual command they have to act on that was not
+already handed off. Do not hold the terminal open for routine post-merge
+housekeeping (such as running `resync config` after landing in `linux-utils`,
+or optional scratch-file cleanup).
 
-After a merge, **Clean up** closes it once the worktree is gone. With nothing
-to land there is no worktree to retire, so close it directly, as the session's
-last command:
+After a merge, **Clean up** (`retire_and_close.sh`) closes the terminal once
+the worktree is gone. With nothing to land there is no worktree to retire, so
+close it directly, as the session's last command:
 
 ```bash
 bash "${AGENTS_CONFIG_DIR:-$HOME/.agents}/skills/land/scripts/close_terminal.sh"

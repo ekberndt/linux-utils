@@ -248,7 +248,7 @@ hook wiring); ask the user before filling one.
 
 ### rex contract
 
-- **Where:** `installers/rex/install.sh`, `skills/land/scripts/{close_terminal.sh,find_codex_rex_block.py}`,
+- **Where:** `installers/rex/install.sh`, `skills/land/scripts/{close_terminal.sh,find_codex_rex_block.py,retire_and_close.sh}`,
   `skills/cleanup/scripts/cleanup_worktrees.sh`,
   `skills/worktree/scripts/start_feature_worktree.sh`, `.bash_aliases`
   (`*/rex/agent/*` per-terminal SSH agent socket path), and the stub `rex` in

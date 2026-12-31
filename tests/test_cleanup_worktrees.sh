@@ -284,11 +284,11 @@ finished='{"address": "t8", "state": "finished", "cwd": "/x", "labels": {}}'
 echo "[$(herdr_terminal t9 999999 "$tmp/wt-herdr/src" ""), $finished]" > "$tmp/herdr.json"
 out="$(cd "$repo" && bash "$cleanup" 2>&1)"
 assert_contains "a worktree a Herdr terminal's program is in stays" "$out" \
-    "$tmp/wt-herdr: a tmux pane, Herdr terminal, or Rex block is still in it"
+    "$tmp/wt-herdr: Herdr terminal t9 (pid 999999) is still in it"
 echo "[$(herdr_terminal t9 999999 "$repo" "$tmp/wt-herdr")]" > "$tmp/herdr.json"
 out="$(cd "$repo" && bash "$cleanup" 2>&1)"
 assert_contains "so does one a Herdr agent's label names" "$out" \
-    "$tmp/wt-herdr: a tmux pane, Herdr terminal, or Rex block is still in it"
+    "$tmp/wt-herdr: Herdr terminal t9 (pid 999999) is still in it"
 # This test's shell stands in for the agent: cleanup runs below it, as it runs
 # below the agent whose terminal asks for --self.
 echo "[$(herdr_terminal t9 $$ "$tmp/wt-herdr" "$tmp/wt-herdr")]" > "$tmp/herdr.json"
@@ -300,7 +300,7 @@ echo "[$(herdr_terminal t9 $$ "$tmp/wt-herdr" "$tmp/wt-herdr"), $(herdr_terminal
     > "$tmp/herdr.json"
 out="$(cd "$tmp/wt-herdr" && bash "$cleanup" --self --dry-run 2>&1)"
 assert_contains "--self keeps it while another terminal is in it" "$out" \
-    "$tmp/wt-herdr: a tmux pane, Herdr terminal, or Rex block is still in it"
+    "$tmp/wt-herdr: Herdr terminal t10 (pid 999998) is still in it"
 rm "$tmp/herdr.json"
 out="$(cd "$repo" && bash "$cleanup" 2>&1)"
 assert_contains "with no Herdr core running, it goes" "$out" "removed $tmp/wt-herdr (feat/herdr)"
@@ -321,13 +321,13 @@ rex_exited='{"block_id": "block:b8", "creator_name": "com.superlogical.terminal"
 echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 999999 "$repo" "$tmp/wt-rex/src"), $rex_exited]}]" > "$tmp/rex.json"
 out="$(cd "$repo" && HOME="$tmp/rex-home" bash "$cleanup" 2>&1)"
 assert_contains "a worktree a Rex block's foreground process is in stays" "$out" \
-    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+    "$tmp/wt-rex: Rex block block:b9 (pid 999999) is still in it"
 printf '%s\n' "$tmp/wt-rex" > "$tmp/rex-home/.agents/rex/agent-dirs/block:b9"
 printf '%s\n' "$tmp/wt-rex" > "$tmp/rex-home/.agents/rex/agent-dirs/block:stale"
 echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 999999 "$repo" "$repo")]}]" > "$tmp/rex.json"
 out="$(cd "$repo" && HOME="$tmp/rex-home" bash "$cleanup" 2>&1)"
 assert_contains "so does one a Rex block's recorded agent_dir names" "$out" \
-    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+    "$tmp/wt-rex: Rex block block:b9 (pid 999999) is still in it"
 assert_eq "stale Rex agent-dir records for closed blocks are pruned" \
     "$([ -e "$tmp/rex-home/.agents/rex/agent-dirs/block:stale" ] && echo present)" ""
 echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 $$ "$tmp/wt-rex" "$tmp/wt-rex")]}]" > "$tmp/rex.json"
@@ -337,14 +337,14 @@ assert_contains "--self retires the worktree its own Rex block is in" "$out" \
 echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 $$ "$tmp/wt-rex" "$tmp/wt-rex"), $(rex_block block:b10 999998 "$tmp/wt-rex" "$tmp/wt-rex")]}]" > "$tmp/rex.json"
 out="$(cd "$tmp/wt-rex" && HOME="$tmp/rex-home" bash "$cleanup" --self --dry-run 2>&1)"
 assert_contains "--self keeps it while another Rex block is in it" "$out" \
-    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+    "$tmp/wt-rex: Rex block block:b10 (pid 999998) is still in it"
 
 # On macOS child is root /usr/bin/login with no cwd and the shell lives in ancestors.
 rex_macos_block='{"block_id": "block:b11", "creator_name": "com.superlogical.terminal", "process": {"last_exit": null, "child": {"pid": 999996, "name": "login"}, "foreground": {"pid": 999995, "name": "sudo"}, "ancestors": [{"pid": 999994, "name": "zsh", "cwd": "'"$tmp/wt-rex"'"}, {"pid": 999996, "name": "login"}]}}'
 echo "[{\"session_id\": \"session:s1\", \"blocks\": [$rex_macos_block]}]" > "$tmp/rex.json"
 out="$(cd "$repo" && HOME="$tmp/rex-home" bash "$cleanup" 2>&1)"
 assert_contains "a worktree a Rex block's ancestor shell is in stays" "$out" \
-    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+    "$tmp/wt-rex: Rex block block:b11 (pid 999995) is still in it"
 
 # Outside a Rex terminal on macOS, REX_BIN_DIR is unset and rex lives inside the
 # bundled Rex Server.app rather than on PATH. Isolate system tools into a
@@ -359,7 +359,7 @@ for cmd in sh bash env python3 git ps; do
 done
 out="$(cd "$repo" && HOME="$macos_rex_home" PATH="$tmp/bin-no-rex" bash "$cleanup" 2>&1)"
 assert_contains "cleanup finds macOS bundled rex when PATH and REX_BIN_DIR omit it" "$out" \
-    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+    "$tmp/wt-rex: Rex block block:b11 (pid 999995) is still in it"
 
 # An agent launched in the primary checkout records its worktree in agent-dirs.
 # --self run from the primary checkout still waives its own block (and clears
@@ -368,13 +368,50 @@ printf '%s\n' "$tmp/wt-rex" > "$tmp/rex-home/.agents/rex/agent-dirs/block:b9"
 echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 $$ "$repo" "$repo"), $(rex_block block:b10 999998 "$tmp/wt-rex" "$tmp/wt-rex")]}]" > "$tmp/rex.json"
 out="$(cd "$repo" && HOME="$tmp/rex-home" REX_BLOCK=block:b9 bash "$cleanup" --self --dry-run 2>&1)"
 assert_contains "--self from primary still keeps a worktree another Rex block holds" "$out" \
-    "$tmp/wt-rex: a tmux pane, Herdr terminal, or Rex block is still in it"
+    "$tmp/wt-rex: Rex block block:b10 (pid 999998) is still in it"
 echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:b9 $$ "$repo" "$repo")]}]" > "$tmp/rex.json"
 out="$(cd "$repo" && HOME="$tmp/rex-home" REX_BLOCK=block:b9 bash "$cleanup" --self 2>&1)"
 assert_contains "--self from primary retires the worktree its own Rex agent_dir names" "$out" \
     "removed $tmp/wt-rex (feat/rex)"
 assert_eq "and unlinks its own Rex agent-dir record" \
     "$([ -e "$tmp/rex-home/.agents/rex/agent-dirs/block:b9" ] && echo present)" ""
+
+# Under a shared Codex daemon, the Rex TUI block's PID is not an ancestor of
+# cleanup. --self --rex-block waives that resolved block and its live process
+# while still keeping a worktree held by another Rex block.
+out="$(cd "$repo" && bash "$cleanup" --rex-block block:b9 2>&1)"
+assert_eq "--rex-block without --self fails cleanly" "$?" "1"
+assert_contains "--rex-block without --self explains why" "$out" "--rex-block requires --self"
+
+git_q -C "$repo" fetch -q origin
+git_q -C "$repo" worktree add -q "$tmp/wt-daemon" -b feat/daemon origin/main
+git_q -C "$tmp/wt-daemon" commit -q --allow-empty -m daemon-work
+git_q -C "$tmp/wt-daemon" push -q origin feat/daemon:main
+mkfifo "$tmp/tui-stop"
+(cd "$tmp/wt-daemon" && exec cat "$tmp/tui-stop") &
+tui_pid=$!
+exec 8> "$tmp/tui-stop"
+printf '%s\n' "$tmp/wt-daemon" > "$tmp/rex-home/.agents/rex/agent-dirs/block:ours"
+printf '%s\n' "$repo" > "$tmp/rex-home/.agents/rex/agent-dirs/block:stale"
+echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:ours "$tui_pid" "$tmp/wt-daemon" "$tmp/wt-daemon"), $(rex_block block:stale 999997 "$repo" "$repo")]}]" > "$tmp/rex.json"
+out="$(cd "$tmp/wt-daemon" && HOME="$tmp/rex-home" REX_BLOCK=block:stale bash "$cleanup" --self --dry-run 2>&1)"
+assert_contains "without --rex-block, a non-ancestor Rex block keeps the worktree" "$out" \
+    "$tmp/wt-daemon: Rex block block:ours (pid $tui_pid) is still in it"
+echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:ours "$tui_pid" "$tmp/wt-daemon" "$tmp/wt-daemon"), $(rex_block block:other 999998 "$tmp/wt-daemon" "$tmp/wt-daemon")]}]" > "$tmp/rex.json"
+out="$(cd "$tmp/wt-daemon" && HOME="$tmp/rex-home" REX_BLOCK=block:stale bash "$cleanup" --self --rex-block block:ours --dry-run 2>&1)"
+assert_contains "--self --rex-block still keeps a worktree another Rex block holds" "$out" \
+    "$tmp/wt-daemon: Rex block block:other (pid 999998) is still in it"
+echo "[{\"session_id\": \"session:s1\", \"blocks\": [$(rex_block block:ours "$tui_pid" "$tmp/wt-daemon" "$tmp/wt-daemon"), $(rex_block block:stale 999997 "$repo" "$repo")]}]" > "$tmp/rex.json"
+out="$(cd "$tmp/wt-daemon" && HOME="$tmp/rex-home" REX_BLOCK=block:stale bash "$cleanup" --self --rex-block block:ours 2>&1)"
+assert_contains "--self --rex-block retires the worktree its non-ancestor Rex TUI holds" "$out" \
+    "removed $tmp/wt-daemon (feat/daemon)"
+assert_eq "--self --rex-block unlinks the resolved block's agent-dir record" \
+    "$([ -e "$tmp/rex-home/.agents/rex/agent-dirs/block:ours" ] && echo present)" ""
+assert_eq "--self --rex-block leaves an unrelated REX_BLOCK's agent-dir record alone" \
+    "$([ -e "$tmp/rex-home/.agents/rex/agent-dirs/block:stale" ] && echo present)" "present"
+rm -f "$tmp/rex-home/.agents/rex/agent-dirs/block:stale"
+exec 8>&-
+wait "$tui_pid"
 
 git_q -C "$repo" fetch -q origin
 git_q -C "$repo" worktree add -q "$tmp/wt-rex-nosrv" -b feat/rex-nosrv origin/main

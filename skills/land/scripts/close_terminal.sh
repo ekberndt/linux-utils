@@ -50,9 +50,14 @@ if [[ -n "${REX_BLOCK:-}" ]]; then
 import json, sys
 proc = json.load(sys.stdin)
 child = proc.get("child") or {}
+foreground = proc.get("foreground") or {}
 ancestors = proc.get("ancestors") or []
 seen = set()
-for pid in (child.get("pid"), *(a.get("pid") for a in ancestors if isinstance(a, dict))):
+for pid in (
+    child.get("pid"),
+    foreground.get("pid"),
+    *(a.get("pid") for a in ancestors if isinstance(a, dict)),
+):
     if pid and str(pid) not in seen:
         seen.add(str(pid))
         print(pid)
