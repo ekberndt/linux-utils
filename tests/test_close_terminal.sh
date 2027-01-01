@@ -11,7 +11,8 @@ set -uo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 close="$ROOT/skills/land/scripts/close_terminal.sh"
-tmp="$(mktemp -d)"
+retire="$ROOT/skills/land/scripts/retire_and_close.sh"
+tmp="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 
@@ -44,6 +45,7 @@ cat > "$tmp/bin/hc" <<EOF
 #!/bin/bash
 echo "hc \$*" >> "$tmp/log"
 case "\$1" in
+    ls) echo '{"terminals": []}' ;;
     get) printf '{"pid": %s}\n' "\$(bash "$tmp/pid_of" herdr_is)" ;;
     run) while [[ "\$1" != -- ]]; do shift; done; shift; "\$@" ;;
 esac
@@ -57,9 +59,25 @@ pwd >/dev/null 2>&1 || { echo "rex: getcwd failed" >&2; exit 1; }
 echo "rex \$*" >> "$tmp/log"
 [[ "\${1:-}" == --autostart=false ]] && shift
 case "\${1:-} \${2:-}" in
+    "ls --json"|"ls ")
+        if [[ -d "$tmp/screens" ]]; then
+            echo '{"sessions": [{"session_id": "session:s1"}]}'
+        else
+            echo '{"sessions": []}'
+        fi
+        ;;
     "block ls")
-        [[ "\$*" == "block ls --all --quiet --short=false" ]] || exit 1
-        cat "$tmp/screens/blocks"
+        if [[ "\$*" == "block ls --all --quiet --short=false" ]]; then
+            cat "$tmp/screens/blocks"
+        elif [[ "\$*" == *"--json"* && -d "$tmp/screens" ]]; then
+            python3 -c '
+import json, sys
+blocks = [line.strip() for line in open(sys.argv[1]) if line.strip()]
+print(json.dumps({"blocks": [{"block_id": b, "creator_name": "com.superlogical.terminal"} for b in blocks]}))
+' "$tmp/screens/blocks"
+        else
+            exit 1
+        fi
         ;;
     "block call")
         if [[ -d "$tmp/screens" ]]; then
@@ -79,6 +97,8 @@ case "\${1:-} \${2:-}" in
             exit 1
         elif [[ -e "$tmp/rex_ancestor_only" ]]; then
             printf '{"child": {"pid": 999996}, "ancestors": [{"pid": %s}, {"pid": 999996}]}\n' "\$(bash "$tmp/pid_of" rex_is)"
+        elif [[ -e "$tmp/rex_foreground_only" ]]; then
+            printf '{"child": {"pid": 999996}, "foreground": {"pid": %s}}\n' "\$(bash "$tmp/pid_of" rex_is)"
         else
             printf '{"child": {"pid": %s}}\n' "\$(bash "$tmp/pid_of" rex_is)"
         fi
@@ -239,6 +259,12 @@ assert_eq "a Rex block matching via ancestors[].pid closes cleanly" "$?" "0"
 assert_contains "and closes its Rex block via ancestors" "$(< "$tmp/log")" "block close -s block:b9 block:b9"
 rm -f "$tmp/rex_ancestor_only"
 
+touch "$tmp/rex_foreground_only"
+close_with unset unset near claude >/dev/null
+assert_eq "a Rex block matching via foreground.pid closes cleanly" "$?" "0"
+assert_contains "and closes its Rex block via foreground.pid" "$(< "$tmp/log")" "block close -s block:b9 block:b9"
+rm -f "$tmp/rex_foreground_only"
+
 # Failures explain why: unreachable rex server vs plain SSH without REX_BLOCK.
 touch "$tmp/rex_fail"
 out="$(close_with unset unset near claude)"
@@ -298,5 +324,128 @@ echo '{"foreground":{"name":"codex","pid":456}}' > "$tmp/screens/block:ours.next
 out="$(close_from_daemon --rex-marker "$marker")"
 assert_eq "a replacement Codex process does not own the old screen" "$?" "1"
 assert_not_contains "the replacement client survives" "$(< "$tmp/log")" "block close"
+
+# End-to-end retire_and_close.sh: retires a merged linked worktree and closes
+# the terminal, including under a shared Codex daemon where cleanup must waive
+# the non-ancestor Rex TUI block resolved via the live screen marker.
+git_q() { git -c user.email=t@t -c user.name=t "$@"; }
+git init -q --bare -b main "$tmp/origin.git"
+git_q init -q -b main "$tmp/seed"
+git_q -C "$tmp/seed" commit -q --allow-empty -m init
+git_q -C "$tmp/seed" remote add origin "$tmp/origin.git"
+git_q -C "$tmp/seed" push -q origin main
+repo="$tmp/repo"
+git clone -q "$tmp/origin.git" "$repo"
+
+# Normal Rex agent in a merged worktree: retires worktree and closes its block.
+rm -rf "$tmp/screens"
+git_q -C "$repo" worktree add -q "$tmp/wt-normal" -b feat/normal origin/main
+git_q -C "$tmp/wt-normal" commit -q --allow-empty -m normal-work
+git_q -C "$tmp/wt-normal" push -q origin feat/normal:main
+echo unset > "$tmp/tmux_is"
+echo unset > "$tmp/herdr_is"
+echo near > "$tmp/rex_is"
+: > "$tmp/log"
+# shellcheck disable=SC2016 # Expanded by the intermediate bash.
+(
+    cd "$tmp/wt-normal" || exit 1
+    env -i HOME="$tmp" PATH="$tmp/bin:$PATH" REX_BLOCK=block:b9 \
+        bash -c 'echo $$ > "$1"; "$2" -c "bash \"\$1\"; exit \$?" _ "$3"' _ "$tmp/near" "$tmp/claude/claude" "$retire"
+) >/dev/null 2>&1
+assert_eq "retire_and_close exits cleanly for a normal Rex agent" "$?" "0"
+assert_eq "retire_and_close removes the merged worktree" "$([ -e "$tmp/wt-normal" ] && echo present)" ""
+assert_contains "and closes its Rex block" "$(< "$tmp/log")" "block close -s block:b9 block:b9"
+
+# A dirty worktree stays open and never closes the terminal.
+git_q -C "$repo" fetch -q origin
+git_q -C "$repo" worktree add -q "$tmp/wt-dirty" -b feat/dirty origin/main
+git_q -C "$tmp/wt-dirty" commit -q --allow-empty -m dirty-work
+git_q -C "$tmp/wt-dirty" push -q origin feat/dirty:main
+touch "$tmp/wt-dirty/untracked.txt"
+: > "$tmp/log"
+# shellcheck disable=SC2016 # Expanded by the intermediate bash.
+out="$(
+    cd "$tmp/wt-dirty" || exit 1
+    env -i HOME="$tmp" PATH="$tmp/bin:$PATH" REX_BLOCK=block:b9 \
+        bash -c 'echo $$ > "$1"; "$2" -c "bash \"\$1\"; exit \$?" _ "$3"' _ "$tmp/near" "$tmp/claude/claude" "$retire" 2>&1
+)"
+assert_contains "retire_and_close surfaces why a dirty worktree stayed" "$out" "uncommitted changes"
+assert_eq "the dirty worktree survives" "$([ -e "$tmp/wt-dirty" ] && echo present)" "present"
+assert_not_contains "and the Rex block stays open" "$(< "$tmp/log")" "block close"
+
+# Primary checkout stays open and never closes the terminal.
+: > "$tmp/log"
+# shellcheck disable=SC2016 # Expanded by the intermediate bash.
+(
+    cd "$repo" || exit 1
+    env -i HOME="$tmp" PATH="$tmp/bin:$PATH" REX_BLOCK=block:b9 \
+        bash -c 'echo $$ > "$1"; "$2" -c "bash \"\$1\"; exit \$?" _ "$3"' _ "$tmp/near" "$tmp/claude/claude" "$retire"
+) >/dev/null 2>&1
+assert_not_contains "retire_and_close from primary never closes the Rex block" "$(< "$tmp/log")" "block close"
+
+# Passing --rex-marker outside a Codex daemon fails without touching the worktree.
+git_q -C "$repo" fetch -q origin
+git_q -C "$repo" worktree add -q "$tmp/wt-non-daemon" -b feat/non-daemon origin/main
+git_q -C "$tmp/wt-non-daemon" commit -q --allow-empty -m non-daemon-work
+git_q -C "$tmp/wt-non-daemon" push -q origin feat/non-daemon:main
+: > "$tmp/log"
+# shellcheck disable=SC2016 # Expanded by the intermediate bash.
+(
+    cd "$tmp/wt-non-daemon" || exit 1
+    env -i HOME="$tmp" PATH="$tmp/bin:$PATH" REX_BLOCK=block:b9 \
+        bash -c 'echo $$ > "$1"; "$2" -c "bash \"\$1\" --rex-marker rex-land-0123456789abcdef; exit \$?" _ "$3"' \
+        _ "$tmp/near" "$tmp/claude/claude" "$retire"
+) >/dev/null 2>&1
+assert_eq "--rex-marker outside a Codex daemon fails cleanly" "$?" "1"
+assert_eq "and leaves the worktree untouched" "$([ -e "$tmp/wt-non-daemon" ] && echo present)" "present"
+assert_not_contains "and closes nothing" "$(< "$tmp/log")" "block close"
+
+# Daemon-backed Codex in a merged linked worktree in Rex.
+git_q -C "$repo" fetch -q origin
+git_q -C "$repo" worktree add -q "$tmp/wt-daemon" -b feat/daemon origin/main
+git_q -C "$tmp/wt-daemon" commit -q --allow-empty -m daemon-work
+git_q -C "$tmp/wt-daemon" push -q origin feat/daemon:main
+mkfifo "$tmp/tui-stop"
+(cd "$tmp/wt-daemon" && exec cat "$tmp/tui-stop") &
+tui_pid=$!
+exec 8> "$tmp/tui-stop"
+mkdir -p "$tmp/screens"
+printf '%s\n' block:stale block:ours > "$tmp/screens/blocks"
+printf '{"last_exit":null,"child":{"pid":%s,"cwd":"%s"},"foreground":{"name":"codex","pid":%s,"cwd":"%s"}}\n' \
+    "$tui_pid" "$tmp/wt-daemon" "$tui_pid" "$tmp/wt-daemon" > "$tmp/screens/block:ours.process"
+printf '{"last_exit":null,"child":{"pid":124,"cwd":"%s"},"foreground":{"name":"codex","pid":124,"cwd":"%s"}}\n' \
+    "$repo" "$repo" > "$tmp/screens/block:stale.process"
+echo '{"content":""}' > "$tmp/screens/block:stale.format"
+echo '{"content":""}' > "$tmp/screens/block:ours.format"
+
+retire_from_daemon() (
+    cd "$tmp/wt-daemon" || exit 1
+    : > "$tmp/log"
+    env -i HOME="$tmp" PATH="$tmp:$tmp/bin:$PATH" CLOSE_SCRIPT="$retire" CODEX_THREAD_ID=thread-1 \
+        TMUX_PANE=%7 HC_TERMINAL_ID=t9 REX_BLOCK=block:stale \
+        "$tmp/codex/codex" app-server --managed-daemon "$@" 2>&1
+)
+out="$(retire_from_daemon)"
+assert_eq "retire_and_close under a Codex daemon asks for a marker first" "$?" "2"
+marker="${out##*Rex close marker: }"
+assert_contains "it returns a fresh Rex close marker" "$marker" "rex-land-"
+assert_eq "the worktree stays intact while awaiting the marker" "$([ -e "$tmp/wt-daemon" ] && echo present)" "present"
+assert_not_contains "nothing closed yet" "$(< "$tmp/log")" "block close"
+
+out="$(retire_from_daemon --rex-marker "$marker")"
+assert_eq "a missing marker fails without deleting the worktree" "$?" "1"
+assert_eq "the worktree still survives on marker mismatch" "$([ -e "$tmp/wt-daemon" ] && echo present)" "present"
+assert_not_contains "nothing closed on marker mismatch" "$(< "$tmp/log")" "block close"
+
+printf '{"content":"Closing %s"}\n' "$marker" > "$tmp/screens/block:ours.format"
+retire_from_daemon --rex-marker "$marker" >/dev/null
+assert_eq "retire_and_close with matching marker succeeds under a Codex daemon" "$?" "0"
+assert_eq "it retires the merged worktree despite the non-ancestor Rex TUI" "$([ -e "$tmp/wt-daemon" ] && echo present)" ""
+assert_contains "it closes the matched Rex TUI block" "$(< "$tmp/log")" "block close -s block:ours block:ours"
+assert_not_contains "it does not close the daemon's stale REX_BLOCK" "$(< "$tmp/log")" "block close -s block:stale"
+assert_contains "and archives the Codex session after closing" \
+    "$(sed -n '/^rex --autostart=false block close /,$p' "$tmp/log")" "codex archive thread-1"
+exec 8>&-
+wait "$tui_pid"
 
 test_result

@@ -5,6 +5,7 @@
 # Usage: cleanup_worktrees.sh [--dry-run] [--self] [--post-hook CMD]
 set -euo pipefail
 exec python3 - "$@" <<'PY'
+import concurrent.futures
 import contextlib
 import json
 import os
@@ -17,7 +18,7 @@ USAGE = """\
 cleanup_worktrees.sh: remove the worktrees an agent has finished with, and the
 branches that only existed to hold them.
 
-Usage: cleanup_worktrees.sh [--dry-run] [--self] [--post-hook CMD]"""
+Usage: cleanup_worktrees.sh [--dry-run] [--self [--rex-block BLOCK_ID]] [--post-hook CMD]"""
 
 
 def die(msg: str) -> "NoReturn":
@@ -34,9 +35,10 @@ def keep(path: str, reason: str) -> None:
     print(f"keep    {path}: {reason}")
 
 
-def parse_args(argv: list[str]) -> tuple[bool, bool, str]:
+def parse_args(argv: list[str]) -> tuple[bool, bool, str, str]:
     dry_run = False
     include_self = False
+    self_rex_block = ""
     post_hook = ""
     i = 0
     while i < len(argv):
@@ -45,6 +47,11 @@ def parse_args(argv: list[str]) -> tuple[bool, bool, str]:
             dry_run = True
         elif arg == "--self":
             include_self = True
+        elif arg == "--rex-block":
+            i += 1
+            if i >= len(argv) or not argv[i]:
+                die("--rex-block needs a block ID")
+            self_rex_block = argv[i]
         elif arg == "--post-hook":
             i += 1
             if i >= len(argv):
@@ -56,7 +63,9 @@ def parse_args(argv: list[str]) -> tuple[bool, bool, str]:
         else:
             die(f"unknown option: {arg}")
         i += 1
-    return dry_run, include_self, post_hook
+    if self_rex_block and not include_self:
+        die("--rex-block requires --self")
+    return dry_run, include_self, self_rex_block, post_hook
 
 
 def parse_worktrees(porcelain: str) -> list[tuple[str, str, bool]]:
@@ -81,32 +90,33 @@ def parse_worktrees(porcelain: str) -> list[tuple[str, str, bool]]:
     return worktrees
 
 
-def tmux_folders() -> list[tuple[set[str], str]]:
+def tmux_folders() -> list[tuple[set[str], str, str]]:
     """Each tmux pane's folder and agent checkout, with the pids of the panes'
     programs there."""
     if not shutil.which("tmux"):
         return []
-    fmt = "#{window_id}\x1f#{pane_pid}\x1f#{pane_current_path}\x1f#{@pane_agent_dir}\x1f#{@agent_dir}\x1f_"
+    fmt = "#{window_id}\x1f#{pane_id}\x1f#{pane_pid}\x1f#{pane_current_path}\x1f#{@pane_agent_dir}\x1f#{@agent_dir}\x1f_"
     res = subprocess.run(["tmux", "list-panes", "-a", "-F", fmt], text=True, capture_output=True, check=False)
-    panes = [line.split("\x1f")[:5] for line in res.stdout.splitlines() if line]
+    panes = [line.split("\x1f")[:6] for line in res.stdout.splitlines() if line]
     window_pids: dict[str, set[str]] = {}
     windows_with_pane_dir: set[str] = set()
-    for window, pid, _, pane_dir, _ in panes:
+    for window, _, pid, _, pane_dir, _ in panes:
         window_pids.setdefault(window, set()).add(pid)
         if pane_dir:
             windows_with_pane_dir.add(window)
-    folders: list[tuple[set[str], str]] = []
-    for window, pid, path, pane_dir, win_dir in panes:
+    folders: list[tuple[set[str], str, str]] = []
+    for window, pane_id, pid, path, pane_dir, win_dir in panes:
+        label = f"tmux pane {pane_id} (pid {pid}) is still in it"
         if path:
-            folders.append(({pid}, path))
+            folders.append(({pid}, path, label))
         if pane_dir:
-            folders.append(({pid}, pane_dir))
+            folders.append(({pid}, pane_dir, label))
         elif win_dir and window not in windows_with_pane_dir:
-            folders.append((window_pids[window], win_dir))
+            folders.append((window_pids[window], win_dir, f"tmux window {window} is still in it"))
     return folders
 
 
-def herdr_folders() -> list[tuple[set[str], str]]:
+def herdr_folders() -> list[tuple[set[str], str, str]]:
     """Each live Herdr terminal's folders on this machine, with the pid of its
     program: where that program runs (`foreground.cwd`; the top-level `cwd` is
     only where it started), and the checkout the worktree helper labeled it
@@ -120,18 +130,27 @@ def herdr_folders() -> list[tuple[set[str], str]]:
     live = subprocess.run([hc, "ls", "--json"], text=True, capture_output=True, check=False)
     if live.returncode:
         return []
-    folders: list[tuple[set[str], str]] = []
-    for summary in json.loads(live.stdout)["terminals"]:
+    try:
+        terminals_data = json.loads(live.stdout).get("terminals") or []
+    except (ValueError, AttributeError):
+        return []
+    folders: list[tuple[set[str], str, str]] = []
+    for summary in terminals_data:
         get = [hc, "get", summary["address"], "--json"]
         # A terminal that ended since the listing has no foreground, or is gone.
-        terminal = json.loads(subprocess.run(get, text=True, capture_output=True, check=False).stdout or "{}")
+        try:
+            terminal = json.loads(subprocess.run(get, text=True, capture_output=True, check=False).stdout or "{}")
+        except ValueError:
+            continue
         if foreground := terminal.get("foreground"):
+            pid = str(terminal["pid"])
+            label = f"Herdr terminal {summary['address']} (pid {pid}) is still in it"
             paths = (foreground.get("cwd"), terminal["labels"].get("agent_dir"))
-            folders.extend(({str(terminal["pid"])}, path) for path in paths if path)
+            folders.extend(({pid}, path, label) for path in paths if path)
     return folders
 
 
-def rex_folders(dry_run: bool = False) -> list[tuple[set[str], str]]:
+def rex_folders(dry_run: bool = False) -> tuple[list[tuple[set[str], str, str]], dict[str, set[str]]]:
     """Each live Rex terminal block's folders on this machine, with its process
     tree pids: where its foreground, child, and ancestor processes run, plus
     the checkout the worktree helper recorded for that block."""
@@ -147,21 +166,18 @@ def rex_folders(dry_run: bool = False) -> list[tuple[set[str], str]]:
         or shutil.which("rex", path="/opt/homebrew/bin")
     )
     if not rex:
-        return []
+        return [], {}
     live = subprocess.run([rex, "--autostart=false", "ls", "--json"], text=True, capture_output=True, check=False)
     if live.returncode:
-        return []
+        return [], {}
     try:
         sessions = json.loads(live.stdout).get("sessions") or []
     except ValueError:
-        return []
+        return [], {}
     state_dir = os.path.expanduser("~/.agents/rex/agent-dirs")
-    live_blocks: set[str] = set()
-    folders: list[tuple[set[str], str]] = []
-    for session in sessions:
-        sid = session.get("session_id")
-        if not sid:
-            continue
+    sids = [s.get("session_id") for s in sessions if s.get("session_id")]
+
+    def list_blocks(sid: str) -> list[tuple[str, str]]:
         res = subprocess.run(
             [rex, "--autostart=false", "block", "ls", "-s", sid, "--json"],
             text=True,
@@ -169,67 +185,91 @@ def rex_folders(dry_run: bool = False) -> list[tuple[set[str], str]]:
             check=False,
         )
         if res.returncode:
-            continue
+            return []
         try:
             blocks = json.loads(res.stdout).get("blocks") or []
         except ValueError:
+            return []
+        return [
+            (sid, block["block_id"])
+            for block in blocks
+            if block.get("creator_name") == "com.superlogical.terminal" and block.get("block_id")
+        ]
+
+    def inspect_block(pair: tuple[str, str]) -> tuple[str, dict | None]:
+        sid, bid = pair
+        proc_res = subprocess.run(
+            [rex, "--autostart=false", "block", "call", "-s", sid, "-b", bid, "process"],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if proc_res.returncode:
+            return bid, None
+        try:
+            return bid, json.loads(proc_res.stdout)
+        except ValueError:
+            return bid, None
+
+    block_pairs: list[tuple[str, str]] = []
+    if sids:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            for pairs in pool.map(list_blocks, sids):
+                block_pairs.extend(pairs)
+
+    live_blocks = {bid.replace("/", "_") for _, bid in block_pairs}
+    inspected: list[tuple[str, dict | None]] = []
+    if block_pairs:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            inspected = list(pool.map(inspect_block, block_pairs))
+
+    folders: list[tuple[set[str], str, str]] = []
+    block_pids_by_id: dict[str, set[str]] = {}
+    for bid, proc in inspected:
+        if not proc or proc.get("last_exit") is not None:
             continue
-        for block in blocks:
-            if block.get("creator_name") != "com.superlogical.terminal":
-                continue
-            bid = block.get("block_id")
-            if not bid:
-                continue
-            safe_bid = bid.replace("/", "_")
-            live_blocks.add(safe_bid)
-            proc_res = subprocess.run(
-                [rex, "--autostart=false", "block", "call", "-s", sid, "-b", bid, "process"],
-                text=True,
-                capture_output=True,
-                check=False,
+        child = proc.get("child") or {}
+        foreground = proc.get("foreground") or {}
+        ancestors = proc.get("ancestors") or []
+        block_pids = {
+            str(p)
+            for p in (
+                child.get("pid"),
+                foreground.get("pid"),
+                *(a.get("pid") for a in ancestors if isinstance(a, dict)),
             )
-            if proc_res.returncode:
-                continue
-            try:
-                proc = json.loads(proc_res.stdout)
-            except ValueError:
-                continue
-            if proc.get("last_exit") is not None:
-                continue
-            child = proc.get("child") or {}
-            ancestors = proc.get("ancestors") or []
-            block_pids = {
-                str(p)
-                for p in (child.get("pid"), *(a.get("pid") for a in ancestors if isinstance(a, dict)))
-                if p
-            }
-            if not block_pids:
-                continue
-            foreground = proc.get("foreground") or {}
-            recorded = ""
-            rec_path = os.path.join(state_dir, safe_bid)
-            if os.path.isfile(rec_path):
-                with contextlib.suppress(OSError):
-                    with open(rec_path) as f:
-                        recorded = f.read().strip()
-            seen: set[str] = set()
-            # On macOS child is root /usr/bin/login with no cwd; the shell lives in ancestors.
-            for path in (
-                foreground.get("cwd"),
-                child.get("cwd"),
-                *(a.get("cwd") for a in ancestors if isinstance(a, dict)),
-                recorded,
-            ):
-                if path and path not in seen:
-                    seen.add(path)
-                    folders.append((block_pids, path))
+            if p
+        }
+        if not block_pids:
+            continue
+        block_pids_by_id[bid] = block_pids
+        display_pid = foreground.get("pid") or child.get("pid") or sorted(block_pids)[0]
+        label = f"Rex block {bid} (pid {display_pid}) is still in it"
+        safe_bid = bid.replace("/", "_")
+        recorded = ""
+        rec_path = os.path.join(state_dir, safe_bid)
+        if os.path.isfile(rec_path):
+            with contextlib.suppress(OSError):
+                with open(rec_path) as f:
+                    recorded = f.read().strip()
+        seen: set[str] = set()
+        # On macOS child is root /usr/bin/login with no cwd; the shell lives in ancestors.
+        for path in (
+            foreground.get("cwd"),
+            child.get("cwd"),
+            *(a.get("cwd") for a in ancestors if isinstance(a, dict)),
+            recorded,
+        ):
+            if path and path not in seen:
+                seen.add(path)
+                folders.append((block_pids, path, label))
     if not dry_run and os.path.isdir(state_dir):
         with contextlib.suppress(OSError):
             for name in os.listdir(state_dir):
                 if name not in live_blocks:
                     with contextlib.suppress(OSError):
                         os.unlink(os.path.join(state_dir, name))
-    return folders
+    return folders, block_pids_by_id
 
 
 def working_folders() -> dict[str, str]:
@@ -284,9 +324,21 @@ def own_pids() -> set[str]:
     """This process and its ancestors, among them the program of the terminal running it."""
     pids: set[str] = set()
     pid = str(os.getpid())
-    while pid not in ("", "0"):
+    use_proc = os.path.isdir("/proc/self")
+    while pid not in ("", "0") and pid not in pids:
         pids.add(pid)
-        pid = subprocess.run(["ps", "-o", "ppid=", "-p", pid], text=True, capture_output=True, check=False).stdout.strip()
+        if use_proc:
+            try:
+                with open(f"/proc/{pid}/stat") as f:
+                    stat = f.read()
+                after_comm = stat.rsplit(")", 1)[1].split()
+                pid = after_comm[1] if len(after_comm) > 1 else ""
+            except OSError:
+                pid = ""
+        else:
+            pid = subprocess.run(
+                ["ps", "-o", "ppid=", "-p", pid], text=True, capture_output=True, check=False
+            ).stdout.strip()
     return pids
 
 
@@ -581,7 +633,7 @@ def run_hook(label: str, cmd: list[str], primary: str, removed: int) -> None:
 
 
 def main() -> None:
-    dry_run, include_self, post_hook = parse_args(sys.argv[1:])
+    dry_run, include_self, self_rex_block, post_hook = parse_args(sys.argv[1:])
 
     if git(None, "rev-parse", "--git-dir").returncode != 0:
         die("not inside a git repository")
@@ -607,16 +659,19 @@ def main() -> None:
             file=sys.stderr,
         )
 
-    terminals = tmux_folders() + herdr_folders() + rex_folders(dry_run=dry_run)
-    terminal_pids = {pid for pids, _ in terminals for pid in pids}
-    occupants = [
-        (pids, path, "a tmux pane, Herdr terminal, or Rex block is still in it") for pids, path in terminals
-    ] + program_folders(terminal_pids)
+    rex_terminals, rex_block_pids = rex_folders(dry_run=dry_run)
+    terminals = tmux_folders() + herdr_folders() + rex_terminals
+    terminal_pids = {pid for pids, _, _ in terminals for pid in pids}
+    occupants = terminals + program_folders(terminal_pids)
     busy = [(path, reason) for _, path, reason in occupants]
     # --self retires the worktree the caller's own terminal is in, not one
     # another terminal is in: a shell opened beside an agent starts where the
     # agent is. Programs started from the caller's terminal end with it.
+    # Under a shared Codex daemon, --rex-block supplies the resolved TUI block
+    # whose PIDs do not sit above the daemon's process tree.
     mine = own_pids()
+    if include_self and self_rex_block:
+        mine |= rex_block_pids.get(self_rex_block, set())
     others_busy = [(path, reason) for pids, path, reason in occupants if not pids & mine]
     prs = PrTracker(primary, base_ref)
 
@@ -726,7 +781,7 @@ def main() -> None:
             else:
                 kept += 1
 
-    if not dry_run and gone and (rex_block := os.environ.get("REX_BLOCK")):
+    if not dry_run and gone and (rex_block := self_rex_block or os.environ.get("REX_BLOCK")):
         rec_path = os.path.expanduser(f"~/.agents/rex/agent-dirs/{rex_block.replace('/', '_')}")
         with contextlib.suppress(OSError):
             with open(rec_path) as f:

@@ -1,5 +1,6 @@
 """Identify the Rex TUI showing a daemon-backed Codex turn, not the daemon's terminal."""
 
+import concurrent.futures
 import json
 import re
 import secrets
@@ -40,11 +41,14 @@ def main(args):
     if blocks.returncode:
         sys.exit(f"close_terminal: cannot list Rex blocks: {blocks.stderr.strip()}")
 
+    block_ids = [line for line in blocks.stdout.splitlines() if line]
     clients = {}
-    for block in blocks.stdout.splitlines():
-        process = foreground(block)
-        if process.get("name") == "codex" and process.get("pid"):
-            clients[block] = process["pid"]
+    if block_ids:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            procs = list(pool.map(foreground, block_ids))
+        for block, process in zip(block_ids, procs):
+            if process.get("name") == "codex" and process.get("pid"):
+                clients[block] = process["pid"]
 
     if not clients:
         sys.exit("close_terminal: no Rex block is running Codex in the foreground")
