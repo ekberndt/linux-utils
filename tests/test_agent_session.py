@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive scripts/agent-session against a stub hc that keeps terminals in a JSON file."""
+"""Drive scripts/agent-session against stub hc and rex commands that keep their terminals in a JSON file."""
 
 from __future__ import annotations
 
@@ -47,6 +47,45 @@ elif cmd == "run":
     print(json.dumps({"address": address}))
 """
 
+STUB_REX = r"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+
+state_path = Path(os.environ["REX_STUB_STATE"])
+sessions = json.loads(state_path.read_text())
+args = sys.argv[1:]
+with open(os.environ["REX_STUB_CALLS"], "a") as log:
+    log.write(json.dumps(args) + "\n")
+assert args.pop(0) == "--autostart=false"
+
+def holding(target):
+    for s in sessions:
+        if target == s["session_id"] or any(target == w["block_ids"][0] for w in s["windows"]):
+            return s
+    sys.exit(f'Error: session target "{target}" not found')
+
+def add_window(session, label, opts):
+    opts, argv = opts[: opts.index("--")], opts[opts.index("--") + 1 :]
+    n = sum(len(s["windows"]) for s in sessions)
+    window = {"block_ids": [f"block:{n}"], "label": label, "cwd": opts[opts.index("-c") + 1], "argv": argv,
+              "focus": "--focus=false" not in opts}
+    session["windows"].append(window)
+    state_path.write_text(json.dumps(sessions))
+    return window
+
+match args:
+    case ["new", label, "--window", tab, *opts]:
+        session = {"session_id": f"session:{len(sessions)}", "label": label, "windows": []}
+        sessions.append(session)
+        print(json.dumps({"session_id": session["session_id"], "initial_windows": [add_window(session, tab, opts)]}))
+    case ["window", "new", "-s", target, tab, *opts]:
+        print(json.dumps(add_window(holding(target), tab, opts)))
+    case ["session", "inspect", target, "--json"]:
+        print(json.dumps(holding(target)))
+    case _:
+        sys.exit(f"unexpected: rex {args}")
+"""
+
 BRIEF = "Fix it.\nKeep \"quotes\", 'apostrophes' and $dollars as written.\n"
 
 
@@ -54,15 +93,16 @@ def terminal(address: str, name: str | None, labels: dict[str, str], argv: list[
     return {"address": address, "name": name, "labels": labels, "foreground": {"argv": argv}}
 
 
-class AgentSessionTests(unittest.TestCase):
+class LaunchCase(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
-        (bin_dir / "hc").write_text(STUB_HC)
-        (bin_dir / "hc").chmod(0o755)
+        for name, stub in (("hc", STUB_HC), ("rex", STUB_REX)):
+            (bin_dir / name).write_text(stub)
+            (bin_dir / name).chmod(0o755)
 
         # The agent is reachable only through the login profile, as ~/.local/bin
         # is for the Herdr core.
@@ -79,19 +119,9 @@ class AgentSessionTests(unittest.TestCase):
         self.calls = self.tmp / "calls.jsonl"
         self.calls.touch()
 
-    def launch(
-        self, terminals: list[dict], *extra: str, name: str = "helper", cwd: str = "/work", tmux_pane: str = ""
-    ) -> subprocess.CompletedProcess[str]:
-        self.state.write_text(json.dumps(terminals))
-        env = {
-            "PATH": f"{self.tmp / 'bin'}:/usr/bin:/bin",
-            "HOME": str(self.home),
-            "HC_TERMINAL_ID": terminals[0]["address"],
-            "HC_STUB_STATE": str(self.state),
-            "HC_STUB_CALLS": str(self.calls),
-            "TMUX_PANE": tmux_pane,
-        }
-        argv = ["--name", name, "--cwd", cwd, "--brief", str(self.brief), *extra, "--", "claude", "--verbose"]
+    def agent_session(self, *options: str, name: str, cwd: str, **env: str) -> subprocess.CompletedProcess[str]:
+        env |= {"PATH": f"{self.tmp / 'bin'}:/usr/bin:/bin", "HOME": str(self.home)}
+        argv = ["--name", name, "--cwd", cwd, "--brief", str(self.brief), *options, "--", "claude", "--verbose"]
         return subprocess.run(["python3", str(SCRIPT), *argv], env=env, text=True, capture_output=True)
 
     def clone(self) -> Path:
@@ -116,6 +146,21 @@ class AgentSessionTests(unittest.TestCase):
         tmux.write_text(f'#!/bin/sh\necho "${{TMUX_PANE:-none}}" >> "{self.renamed}"\n')
         tmux.chmod(0o755)
         return repo
+
+    def branches(self, repo: Path) -> list[str]:
+        git = ["git", "-C", str(repo), "branch", "--format=%(refname:short)"]
+        return subprocess.run(git, text=True, capture_output=True).stdout.split()
+
+
+class HerdrTests(LaunchCase):
+    def launch(
+        self, terminals: list[dict], *extra: str, name: str = "helper", cwd: str = "/work", tmux_pane: str = ""
+    ) -> subprocess.CompletedProcess[str]:
+        self.state.write_text(json.dumps(terminals))
+        return self.agent_session(
+            *extra, name=name, cwd=cwd, TMUX_PANE=tmux_pane, HC_TERMINAL_ID=terminals[0]["address"],
+            HC_STUB_STATE=str(self.state), HC_STUB_CALLS=str(self.calls),
+        )
 
     def calls_to(self, cmd: str) -> list[list[str]]:
         calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
@@ -219,8 +264,7 @@ class AgentSessionTests(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("already named helper", res.stderr)
         self.assertFalse(Path(f"{repo}__worktrees/feat-second-task").exists())
-        branches = subprocess.run(["git", "-C", repo, "branch", "--format=%(refname:short)"], text=True, capture_output=True)
-        self.assertEqual(branches.stdout.split(), ["feat/first-task", "main"])
+        self.assertEqual(self.branches(repo), ["feat/first-task", "main"])
 
     def test_missing_agent_makes_no_worktree(self) -> None:
         repo = self.clone()
@@ -237,10 +281,89 @@ class AgentSessionTests(unittest.TestCase):
         res = self.launch([me], "--worktree", "feat/new-task", "--on", "vps", cwd=str(repo))
 
         self.assertEqual(res.returncode, 0, res.stderr)
-        (made,) = [call for call in self.calls_to("exec") if "--cwd" in call]
+        (made,) = [call for call in self.calls_to("exec") if call[-2:] == [str(repo), "feat/new-task"]]
         self.assertEqual(made[made.index("--on") + 1], "vps")
-        self.assertEqual(made[made.index("--cwd") + 1], str(repo))
         self.assertEqual(made[made.index("--timeout") + 1], "600")
+
+
+class RexTests(LaunchCase):
+    """The caller is an agent in pane block:0, the one tab of the session Payments."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        mine = {"block_ids": ["block:0"], "label": "lead"}
+        self.state.write_text(json.dumps([{"session_id": "session:0", "label": "Payments", "windows": [mine]}]))
+
+    def launch(self, *options: str, name: str = "helper", cwd: str = "/tmp") -> subprocess.CompletedProcess[str]:
+        return self.agent_session(
+            *options, name=name, cwd=cwd, REX_BLOCK="block:0", TMUX_PANE="%9",
+            REX_STUB_STATE=str(self.state), REX_STUB_CALLS=str(self.calls),
+        )
+
+    def tabs(self) -> dict[str, list[str]]:
+        return {s["label"]: [w["label"] for w in s["windows"]] for s in json.loads(self.state.read_text())}
+
+    def last_tab(self) -> dict:
+        return json.loads(self.state.read_text())[-1]["windows"][-1]
+
+    def test_tab_opens_in_the_callers_session(self) -> None:
+        res = self.launch("--rex-session", "block:0", name="reviewer")
+
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.tabs(), {"Payments": ["lead", "reviewer"]})
+        self.assertEqual(res.stdout, "block:1 (reviewer) is in Rex session: Payments (session:0)\n")
+        self.assertFalse(self.last_tab()["focus"])
+
+    def test_unrelated_work_opens_a_session_that_its_later_agents_join(self) -> None:
+        res = self.launch("--new-rex-session", "Garden planner", name="lead")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout, "block:1 (lead) is in Rex session: Garden planner (session:1)\n")
+
+        res = self.launch("--rex-session", "session:1", name="reviewer")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.tabs(), {"Payments": ["lead"], "Garden planner": ["lead", "reviewer"]})
+
+    def test_placement_is_never_guessed(self) -> None:
+        for options in ((), ("--rex-session", "block:0", "--new-rex-session", "Garden planner")):
+            with self.subTest(options=options):
+                res = self.launch(*options)
+
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("--new-rex-session", res.stderr)
+                self.assertEqual(self.calls.read_text(), "")
+
+    def test_agent_runs_by_absolute_path_with_brief_last(self) -> None:
+        for option in (("--rex-session", "block:0"), ("--new-rex-session", "Garden planner")):
+            with self.subTest(option=option):
+                self.launch(*option)
+                self.assertEqual(self.last_tab()["argv"], [str(self.agent), "--verbose", BRIEF])
+
+    def test_missing_directory_starts_nothing(self) -> None:
+        res = self.launch("--rex-session", "block:0", cwd="/missing")
+
+        self.assertIn("No such file or directory: '/missing'", res.stderr)
+        self.assertEqual(self.tabs(), {"Payments": ["lead"]})
+
+    def test_agent_starts_in_its_new_worktree(self) -> None:
+        repo = self.clone()
+        res = self.launch("--rex-session", "block:0", "--worktree", "feat/new-task", cwd=str(repo))
+
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.last_tab()["cwd"], f"{repo}__worktrees/feat-new-task")
+        # The caller's pane and tmux window keep their names, and the cleanup
+        # skill's record of where the caller works stays its own.
+        self.assertNotIn("rename", self.calls.read_text())
+        self.assertEqual(self.renamed.read_text(), "none\n")
+        self.assertFalse((self.home / ".agents" / "rex").exists())
+
+    def test_session_that_cannot_start_leaves_no_worktree(self) -> None:
+        repo = self.clone()
+        res = self.launch("--rex-session", "session:gone", "--worktree", "feat/new-task", cwd=str(repo))
+
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn('"session:gone" not found', res.stderr)
+        self.assertFalse(Path(f"{repo}__worktrees/feat-new-task").exists())
+        self.assertEqual(self.branches(repo), ["main"])
 
 
 if __name__ == "__main__":
