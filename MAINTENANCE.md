@@ -484,12 +484,19 @@ when it needs sudo.
   `flatpak list --app`, `uv tool list`, `pipx list`, `cargo install --list`,
   `npm ls -g`, `brew list`, Mason (`~/.local/share/nvim/mason/packages/`).
   Stale: a copy from a channel its installer no longer uses (netron as a snap;
-  a uv tool since #145), a program dropped from a manifest or with its
-  component (`git log -p -- installers/`), an APT source or keyring no
-  installer adds.
+  a uv tool since #145), a standalone Grok `1.0.x` install (`grok --version`
+  without `[unified]`, which `grok update` leaves on the old `stable` channel),
+  a program dropped from a manifest or with its component
+  (`git log -p -- installers/`), an APT source or keyring no installer adds.
 - **Update:** install through today's channel first
   (`bash installers/installer.sh <component>`), then remove the old copy
   (`sudo snap remove netron`); either goes to the user's terminal when it
-  needs sudo. Ask before removing a program the repo dropped; the user may
-  still use it.
-- **Verify:** `type -a <command>` finds one copy, from its installer's channel.
+  needs sudo. For a standalone Grok install, run
+  `curl -fsSL https://x.ai/cli/unified/install.sh | bash` to switch
+  `~/.grok/bin/grok` and `~/.grok/config.toml` onto the `unified` channel in
+  place, then remove the unused `~/.grok/downloads/grok-*` binaries,
+  `~/.grok/version.json`, and any legacy `# >>> grok installer >>>` block in
+  `~/.bashrc` or `~/.zshrc`. Ask before removing a program the repo dropped;
+  the user may still use it.
+- **Verify:** `type -a <command>` finds one copy, from its installer's channel
+  (and `grok --version` prints `[unified]`).
