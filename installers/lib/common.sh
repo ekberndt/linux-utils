@@ -191,10 +191,17 @@ install_batch() {
     install_each "$label" "$install_fn" "$verify_fn" "$@"
 }
 
-# The last dotted version number on stdin. Last, because `ollama --version`
-# names the running server's version before the client's when they differ.
+# The first dotted version number on the last line that has one: last line so
+# `ollama --version` picks the client version after an older server's, first on
+# that line so `grok --version` picks its own version before `(..., public X.Y.Z)`.
 last_version() {
-    grep -oE '[0-9]+(\.[0-9]+)+' | tail -n1
+    local line version=""
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" =~ [0-9]+(\.[0-9]+)+ ]]; then
+            version="${BASH_REMATCH[0]}"
+        fi
+    done
+    [[ -z "$version" ]] || printf '%s\n' "$version"
 }
 
 cli_version() {

@@ -110,6 +110,8 @@ assert_eq "an unreachable ollama server still yields the client version" \
     "$(printf 'Warning: could not connect to a running Ollama instance\nWarning: client version is 0.34.1\n' | last_version)" \
     "0.34.1"
 assert_eq "a build hash is not a version" "$(echo 'grok 1.0.34 (3736acbc8658)' | last_version)" "1.0.34"
+assert_eq "a parenthetical public release does not hide unified grok's version" \
+    "$(echo 'grok 2.0.31 (6601fc1d2a9d, public 1.0.122) [unified]' | last_version)" "2.0.31"
 assert_eq "a product name after the version is ignored" \
     "$(echo '2.1.325 (Claude Code)' | last_version)" "2.1.325"
 assert_eq "bazelisk's own version reads without its v" \
@@ -755,6 +757,37 @@ component opencode
 assert_eq "a fresh OpenCode install succeeds" "$rc" "0"
 assert_contains "a fresh OpenCode install names its version" "$records" \
     "$(printf 'installed\topencode (1.0.0)')"
+
+# Unified Grok installs to ~/.grok/bin and links into ~/.local/bin, and prints
+# its own 2.0.x version before the parenthetical public 1.0.x release.
+echo "2.0.31" > "$STUB/grok-version"
+cat > "$STUB/script" <<'EOF'
+mkdir -p "$HOME/.grok/bin" "$HOME/.local/bin"
+cat > "$HOME/.grok/bin/grok" <<'GROK'
+#!/bin/bash
+printf '%s %s\n' "$(basename "$0")" "$*" >> "$STUB/calls"
+case "$1" in
+    --version) echo "grok $(cat "$STUB/grok-version") (6601fc1d2a9d, public 1.0.122) [unified]" ;;
+    update) [[ -e "$STUB/grok-next" ]] && mv "$STUB/grok-next" "$STUB/grok-version" ;;
+esac
+GROK
+chmod +x "$HOME/.grok/bin/grok"
+ln -sf "$HOME/.grok/bin/grok" "$HOME/.local/bin/grok"
+EOF
+component grok
+assert_eq "a fresh unified Grok install succeeds" "$rc" "0"
+assert_contains "a fresh Grok install fetches the unified script" "$calls" \
+    "curl -fsSL https://x.ai/cli/unified/install.sh"
+assert_contains "a fresh unified Grok install reports its 2.0.x version" "$records" \
+    "$(printf 'installed\tgrok (2.0.31)')"
+
+echo "2.0.32" > "$STUB/grok-next"
+component grok
+assert_eq "a unified Grok update succeeds" "$rc" "0"
+assert_contains "an installed unified Grok runs its updater" "$calls" "grok update"
+assert_not_contains "an installed unified Grok fetches no installer" "$calls" "curl"
+assert_contains "a unified Grok update reports the 2.0.x move even when public 1.0.x is unchanged" \
+    "$records" "$(updated "grok 2.0.31 -> 2.0.32")"
 
 # --- Ollama: no updater, so compare with the latest release -----------------
 
