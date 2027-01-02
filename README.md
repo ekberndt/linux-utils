@@ -80,9 +80,9 @@ Agent hooks call [`scripts/agent-tmux`](scripts/agent-tmux) on lifecycle transit
 - `prefix A`: Open an interactive picker across all agent windows with elapsed time in state.
 - `prefix ]`: Import client clipboard via OSC 52 and paste into pane (see [`tmux/tmux.conf`](tmux/tmux.conf) for OSC 52 and `tmux-resurrect` / `tmux-save.timer` details).
 
-## Herdr Sessions
+## Agent Sessions
 
-Asking an agent for a "new session" runs the [`session`](skills/session/SKILL.md) skill: it writes a self-contained brief and starts a separate agent with [`scripts/agent-session`](scripts/agent-session), which opens it in a new tab of the Herdr space the caller is shown in, so it appears in the app's left panel. For work that edits a repository it starts the agent in a new worktree, so the app's Changes panel shows that worktree: the panel follows the folder the agent's program runs in, and an agent that makes its worktree after starting never moves there.
+Asking an agent for a "new session" runs the [`session`](skills/session/SKILL.md) skill: it writes a self-contained brief and starts a separate agent with [`scripts/agent-session`](scripts/agent-session), which opens it in a new tab. In Rex, that is a named tab in the asking agent's Rex session, unless the work is wholly unrelated or you ask for a new Rex session; the rule is in [`agents/instructions.md`](agents/instructions.md), so it also covers agents that call `rex` directly. In Herdr, the tab opens in the space the caller is shown in, so it appears in the app's left panel. For work that edits a repository it starts the agent in a new worktree, so the Herdr app's Changes panel shows that worktree: the panel follows the folder the agent's program runs in, and an agent that makes its worktree after starting never moves there.
 
 ## Utilities & Development
 

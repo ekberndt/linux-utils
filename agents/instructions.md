@@ -34,6 +34,28 @@ agent.
   2026), at your effort.
 - OpenCode: a subagent runs on its definition's `model`, else on yours.
 
+## Rex sessions and tabs
+
+A Rex session is a group of tabs (Rex calls them windows), and each agent has
+its own named tab. "New agent" and "new session" ask for a new conversation in
+a tab, not for a new Rex session. When you open a terminal in Rex, for an agent
+or a command, choose its place from the work, without asking:
+
+- **Your own Rex session** is the default, also for a reviewer, a hand-off, a
+  separate worktree, another feature of the same project, or a related repo.
+  When in doubt, stay here: `rex window move` can move a running tab later.
+- **Another existing Rex session**, when the work clearly belongs with what it
+  holds. A similar label, the directory, or the user's focus does not show that.
+- **A new Rex session** only when the user asks for a new *Rex* session, or the
+  work is wholly unrelated to yours and has no session yet. Create it once;
+  whatever joins that work later is a tab in it.
+
+Where the user says to put it always wins.
+
+Start agents with the `session` skill. In other `rex` commands, name the session
+with `-s <full ID>`: the default comes from `$REX_BLOCK`, which under Codex's
+shared server is some other agent's pane.
+
 ## Maintenance
 
 `MAINTENANCE.md` at a repo's root lists what drifts while nobody touches the

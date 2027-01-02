@@ -231,7 +231,7 @@ hook wiring); ask the user before filling one.
   `skills/cleanup/scripts/cleanup_worktrees.sh`, and the stub `hc` in
   `tests/test_agent_session.py` and `tests/test_cleanup_worktrees.sh` rely on
   `hc run --bg --json --no-parent --name --cwd --on --label`,
-  `hc exec --on --cwd --env --timeout`, `hc get`/`ls --json`, `send`, `read`,
+  `hc exec --on --timeout`, `hc get`/`ls --json`, `send`, `read`,
   `machine ls`, `$HC_TERMINAL_ID`, the labels `herdr.space`, `herdr.tab`,
   `where` and `agent_dir`, `pid`, `title` (the agent's own title, which the
   session skill names a session by), `foreground.argv`, `foreground.cwd`
@@ -250,10 +250,12 @@ hook wiring); ask the user before filling one.
 
 - **Where:** `installers/rex/install.sh`, `skills/land/scripts/{close_terminal.sh,find_codex_rex_block.py,retire_and_close.sh}`,
   `skills/cleanup/scripts/cleanup_worktrees.sh`,
-  `skills/worktree/scripts/start_feature_worktree.sh`, `.bash_aliases`
+  `skills/worktree/scripts/start_feature_worktree.sh`, `scripts/agent-session`,
+  `skills/session/SKILL.md` (which also runs `find_codex_rex_block.py`), "Rex
+  sessions and tabs" in `agents/instructions.md`, `.bash_aliases`
   (`*/rex/agent/*` per-terminal SSH agent socket path), and the stub `rex` in
-  `tests/test_rex_install.sh`, `tests/test_close_terminal.sh`, and
-  `tests/test_cleanup_worktrees.sh` rely on
+  `tests/test_rex_install.sh`, `tests/test_close_terminal.sh`,
+  `tests/test_agent_session.py`, and `tests/test_cleanup_worktrees.sh` rely on
   `rex server install` (`rex.socket` user unit),
   `rex server run --log-format text --extra-listen tailnet://:7297`
   (`rex.service.d/10-tailnet.conf` user unit drop-in),
@@ -270,14 +272,22 @@ hook wiring); ask the user before filling one.
   `block close -s <block> <block>`, `block rename <block> <label>`, and
   `api call -s <block> session.new_block` (`flavor: "com.superlogical.terminal.shell"`,
   `options.shell: "none"`, `options.command`, `options.exit.on_completion`,
-  `options.exit.quick_exit_threshold_ms`).
+  `options.exit.quick_exit_threshold_ms`). Starting agents uses
+  `new <label> --window -c --json` (`initial_windows[].block_ids`),
+  `window new -s <session_or_block> <label> --focus=false -c --json`
+  (`block_ids`), `session inspect <block> --json` (`session_id`, `label`), and,
+  from the skill and the instructions, `window ls --json`, `window move`,
+  `capture --trim`, `send` and `send-key`.
 - **Check:** `rex version`, `rex server --help`, `rex block --help`,
+  `rex new --help`, `rex window new --help`, whether `rex skill show` now places
+  agents itself or contradicts "Rex sessions and tabs",
   `rex api describe session.new_block --json`,
   `rex api describe block.close --json`, and `rex block types --json` for those
   flags, methods and fields.
 - **Update:** the scripts, skills and stubs together.
 - **Verify:** `bash tests/test_rex_install.sh`,
   `bash tests/test_close_terminal.sh`,
+  `python3 tests/test_agent_session.py`,
   `bash tests/test_cleanup_worktrees.sh`,
   `bash tests/test_start_feature_worktree.sh`,
   `bash tests/test_ssh_agent.sh`; close a scratch Rex block via
