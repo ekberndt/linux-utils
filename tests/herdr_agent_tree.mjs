@@ -113,7 +113,7 @@ const { default: PaneHeader } = await loadMod("pane-header");
 const { default: SidebarFooter } = await loadMod("sidebar-footer");
 const { default: StatusBar } = await loadMod("status-bar");
 
-// --- The world: this computer ("macbook") and volskaya, reached over SSH. ---
+// --- The world: this computer ("macbook") and omnium, reached over SSH. ---
 
 const program = (key, name) => ({ key, name, icon: `icons/${key}.svg`, tint: false, agent: true, shell: false });
 const claude = program("claude", "Claude Code");
@@ -122,16 +122,16 @@ const codex = program("codex", "Codex");
 const spaces = [
   { id: "sp1", name: "herdr-mods", machine: null, branch: "main", active: true, tabs: [{ id: "tb1", index: 1, name: "1", named: false, active: true, status: "idle" }] },
   {
-    id: "volskaya/sp2", name: "scalar", machine: "volskaya", tabs: [
-      { id: "volskaya/tb1", index: 1, name: "scratch", named: true },
-      { id: "volskaya/tb2", index: 2, name: "2", named: false },
-      { id: "volskaya/tb3", index: 3, name: "3", named: false },
+    id: "omnium/sp2", name: "scalar", machine: "omnium", tabs: [
+      { id: "omnium/tb1", index: 1, name: "scratch", named: true },
+      { id: "omnium/tb2", index: 2, name: "2", named: false },
+      { id: "omnium/tb3", index: 3, name: "3", named: false },
     ],
   },
   {
-    id: "volskaya/sp3", name: "mach", machine: "volskaya", tabs: [
-      { id: "volskaya/tb4", index: 1, name: "1", named: false },
-      { id: "volskaya/tb5", index: 2, name: "2", named: false },
+    id: "omnium/sp3", name: "mach", machine: "omnium", tabs: [
+      { id: "omnium/tb4", index: 1, name: "1", named: false },
+      { id: "omnium/tb5", index: 2, name: "2", named: false },
     ],
   },
 ];
@@ -140,11 +140,11 @@ const tabOf = new Map(spaces.flatMap((s) => s.tabs.map((t) => [t.id, [s, t]])));
 // In agents() order: space, tab, pane.
 const sessions = [
   { address: "t3", tab: "tb1", cwd: "/Users/eric/src/herdr-mods", title: "✳ Tidy mods", status: "idle", program: claude },
-  { address: "volskaya/t8", tab: "volskaya/tb1", cwd: "/home/ekberndt", title: "claude", status: "done", program: claude },
-  { address: "volskaya/t1p", tab: "volskaya/tb2", cwd: "/home/ekberndt/src/linux-utils", title: "Session skill", status: "blocked", program: claude, pinned: true },
-  { address: "volskaya/t1r", tab: "volskaya/tb3", cwd: "/home/ekberndt/src/linux-utils-feat-herdr-installer", title: "Herdr installer and agents tree", status: "working", program: claude },
-  { address: "volskaya/t7", tab: "volskaya/tb4", cwd: "/home/ekberndt/src/mach", title: "⠼ Explain project tracking | mach", status: "working", program: codex },
-  { address: "volskaya/t9", tab: "volskaya/tb5", cwd: "/home/ekberndt/src/mach", title: "codex", status: "idle", program: codex },
+  { address: "omnium/t8", tab: "omnium/tb1", cwd: "/home/ekberndt", title: "claude", status: "done", program: claude },
+  { address: "omnium/t1p", tab: "omnium/tb2", cwd: "/home/ekberndt/src/linux-utils", title: "Session skill", status: "blocked", program: claude, pinned: true },
+  { address: "omnium/t1r", tab: "omnium/tb3", cwd: "/home/ekberndt/src/linux-utils-feat-herdr-installer", title: "Herdr installer and agents tree", status: "working", program: claude },
+  { address: "omnium/t7", tab: "omnium/tb4", cwd: "/home/ekberndt/src/mach", title: "⠼ Explain project tracking | mach", status: "working", program: codex },
+  { address: "omnium/t9", tab: "omnium/tb5", cwd: "/home/ekberndt/src/mach", title: "codex", status: "idle", program: codex },
 ];
 const pane = (s) => s.address.replace(/t(\w+)$/, "p$1");
 const agents = sessions.map((s) => {
@@ -155,18 +155,18 @@ const agents = sessions.map((s) => {
   };
 });
 // A sub-agent t1r started, without a pane of its own.
-const review = { address: "volskaya/t1s", name: "review", parent: "volskaya/t1r", state: "live", status: "done", cwd: "/home/ekberndt/src/linux-utils", program: claude };
+const review = { address: "omnium/t1s", name: "review", parent: "omnium/t1r", state: "live", status: "done", cwd: "/home/ekberndt/src/linux-utils", program: claude };
 
 const commonDirs = {
-  [JSON.stringify(["volskaya", "/home/ekberndt/src/linux-utils"])]: "/home/ekberndt/src/linux-utils/.git",
-  [JSON.stringify(["volskaya", "/home/ekberndt/src/linux-utils-feat-herdr-installer"])]: "/home/ekberndt/src/linux-utils/.git",
-  [JSON.stringify(["volskaya", "/home/ekberndt/src/mach"])]: "/home/ekberndt/src/mach/.git",
+  [JSON.stringify(["omnium", "/home/ekberndt/src/linux-utils"])]: "/home/ekberndt/src/linux-utils/.git",
+  [JSON.stringify(["omnium", "/home/ekberndt/src/linux-utils-feat-herdr-installer"])]: "/home/ekberndt/src/linux-utils/.git",
+  [JSON.stringify(["omnium", "/home/ekberndt/src/mach"])]: "/home/ekberndt/src/mach/.git",
   [JSON.stringify([null, "/Users/eric/src/herdr-mods"])]: "/Users/eric/src/herdr-mods/.git",
 };
 const execs = [];
 const layoutJson = JSON.parse(fs.readFileSync(path.join(root, "herdr/layouts/agent-tree.json"), "utf8"));
 globalThis.herdr = {
-  machines: [{ name: null, layout: "ready" }, { name: "volskaya", layout: "ready" }],
+  machines: [{ name: null, layout: "ready" }, { name: "omnium", layout: "ready" }],
   agents,
   terminals: [...sessions.map((s) => ({ address: s.address, state: "live", status: s.status, cwd: s.cwd, program: s.program, parent: null })), review],
   panes: sessions.map((s) => ({ pane: pane(s), terminal: s.address, tab: s.tab, cwd: s.cwd, title: s.title, status: s.status, program: s.program })),
@@ -288,10 +288,10 @@ timers[0](cx);
 await settle();
 assert.deepEqual(execs.map((e) => e.slice(-2)).sort(), [
   ["/Users/eric/src/herdr-mods", null],
-  ["/home/ekberndt", "volskaya"],
-  ["/home/ekberndt/src/linux-utils", "volskaya"],
-  ["/home/ekberndt/src/linux-utils-feat-herdr-installer", "volskaya"],
-  ["/home/ekberndt/src/mach", "volskaya"],
+  ["/home/ekberndt", "omnium"],
+  ["/home/ekberndt/src/linux-utils", "omnium"],
+  ["/home/ekberndt/src/linux-utils-feat-herdr-installer", "omnium"],
+  ["/home/ekberndt/src/mach", "omnium"],
 ]);
 assert.deepEqual(execs[0].slice(0, 4), ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]);
 
@@ -299,7 +299,7 @@ assert.deepEqual(tree(view), [
   "monitor macbook chevron-down",
   "└ folder herdr-mods chevron-down",
   " └ claude Tidy mods <1m ring",
-  "server volskaya chevron-down",
+  "server omnium chevron-down",
   "├ folder linux-utils chevron-down",
   "│├ claude Session skill pin <1m Needs you",
   "│└ claude Herdr installer and agents tree chevron-down <1m spinner",
@@ -312,9 +312,9 @@ assert.deepEqual(tree(view), [
 ], "computer > repo > session, worktrees under their repo, pinned first, sub-agents under their parent");
 
 for (const row of tree(view).filter((r) => /claude|codex/.test(r))) {
-  assert.ok(!/macbook|volskaya/.test(row), `a session row leaves its computer to the tree: ${row}`);
+  assert.ok(!/macbook|omnium/.test(row), `a session row leaves its computer to the tree: ${row}`);
 }
-assert.deepEqual(globalThis.herdr.order, ["t3", "volskaya/t1p", "volskaya/t1r", "volskaya/t7", "volskaya/t9", "volskaya/t8"],
+assert.deepEqual(globalThis.herdr.order, ["t3", "omnium/t1p", "omnium/t1r", "omnium/t7", "omnium/t9", "omnium/t8"],
   "agent.next follows the tree");
 
 // Header controls at the top of the sidebar replace brand + Spaces.
@@ -336,10 +336,10 @@ assert.deepEqual(repoPopup, {
   width: 240,
   height: 420,
   props: {
-    machine: "volskaya",
-    space: "volskaya/sp2",
+    machine: "omnium",
+    space: "omnium/sp2",
     folder: "/home/ekberndt/src/linux-utils",
-    title: "volskaya · linux-utils",
+    title: "omnium · linux-utils",
   },
 });
 
@@ -353,16 +353,16 @@ byId(repoMenuTree, "agent-claude").node.calls.on_click[0]({}, cx);
 assert.deepEqual(globalThis.herdr.closed.at(-1), "ov-repo");
 assert.deepEqual(globalThis.herdr.ran.at(-1), [
   "tab.new",
-  { space: "volskaya/sp2", folder: "/home/ekberndt/src/linux-utils", name: "Claude Code", argv: ["claude"] },
+  { space: "omnium/sp2", folder: "/home/ekberndt/src/linux-utils", name: "Claude Code", argv: ["claude"] },
 ]);
 
-rowOf("server volskaya").node.mouseDown.right({}, cx);
+rowOf("server omnium").node.mouseDown.right({}, cx);
 const machinePopup = globalThis.herdr.overlays.at(-1);
 assert.deepEqual(machinePopup.props, {
-  machine: "volskaya",
-  space: "volskaya/sp2",
+  machine: "omnium",
+  space: "omnium/sp2",
   folder: "/home/ekberndt",
-  title: "volskaya",
+  title: "omnium",
 });
 globalThis.herdr.props = { ...machinePopup.props, overlay: "ov-machine" };
 const machineMenu = new SessionMenu();
@@ -371,7 +371,7 @@ await settle();
 byId(machineMenu.render(), "terminal").node.calls.on_click[0]({}, cx);
 assert.deepEqual(globalThis.herdr.ran.at(-1), [
   "tab.new",
-  { space: "volskaya/sp2", folder: "/home/ekberndt" },
+  { space: "omnium/sp2", folder: "/home/ekberndt" },
 ]);
 globalThis.herdr.props = { pane: "p3" };
 globalThis.herdr.ran.length = 0;
@@ -380,8 +380,8 @@ globalThis.herdr.ran.length = 0;
 rowOf("Session skill").node.calls.on_click[0]({}, cx);
 rowOf("review").node.calls.on_click[0]({}, cx);
 assert.deepEqual(globalThis.herdr.ran, [
-  ["pane.focus", { pane: "volskaya/p1p" }],
-  ["terminal.peek", { terminal: "volskaya/t1s" }],
+  ["pane.focus", { pane: "omnium/p1p" }],
+  ["terminal.peek", { terminal: "omnium/t1s" }],
 ]);
 rowOf("folder mach").node.calls.on_click[0]({}, cx);
 assert.deepEqual(tree(view).slice(8), [

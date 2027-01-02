@@ -10,7 +10,7 @@ Sessions                                  [search] [+] [sidebar]
 [monitor] macbook                                            v
 └─ [folder] herdr-mods                                       v
    └─ [claude] Tidy mods                               12m   o
-[server] volskaya                                            v
+[server] omnium                                              v
 ├─ [folder] linux-utils                                      v
 │  ├─ [claude] Session skill                      [pin] 3m  Needs you
 │  └─ [claude] Herdr installer and agents tree       v <1m   ⟳
@@ -22,7 +22,7 @@ Sessions                                  [search] [+] [sidebar]
 `[...]` are icons (each agent's is from Herdr's program table), `v` the fold
 chevron, `o` the idle ring, `⟳` the working spinner.
 
-- **Computer**: the machine name from the agent's address (`volskaya/t7`), or
+- **Computer**: the machine name from the agent's address (`omnium/t7`), or
   this computer's own name from `hc server status`. Connected computers appear
   even before their first terminal.
 - **Repo / folder**: `git rev-parse --git-common-dir` in the session's folder,
